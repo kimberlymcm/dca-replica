@@ -99,7 +99,7 @@ export async function loadNetwork(): Promise<void> {
 }
 
 /** Snap a ground position to the nearest surface, preferring lines that run the way the aircraft is heading. */
-export function snapToNetwork(lat: number, lon: number, trackDeg: number, moving: boolean): Snap | null {
+export function snapToNetwork(lat: number, lon: number, trackDeg: number | null, parked: boolean): Snap | null {
   const [px, py] = toLocal(lat, lon);
   let best: Snap | null = null;
   let bestScore = Infinity;
@@ -115,9 +115,10 @@ export function snapToNetwork(lat: number, lon: number, trackDeg: number, moving
       const dist = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
       if (dist > MAX_SNAP_M) continue;
       const bearing = ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
-      const dir = angleDiff(trackDeg, bearing) <= 90 ? 1 : -1;
-      const mismatch = angleDiff(trackDeg, dir === 1 ? bearing : (bearing + 180) % 360);
-      const score = dist + (moving ? mismatch * HEADING_WEIGHT_M : 0);
+      // With no known heading the line is matched on distance alone, and the direction is a guess.
+      const dir = trackDeg === null || angleDiff(trackDeg, bearing) <= 90 ? 1 : -1;
+      const mismatch = trackDeg === null || parked ? 0 : angleDiff(trackDeg, dir === 1 ? bearing : (bearing + 180) % 360);
+      const score = dist + mismatch * HEADING_WEIGHT_M;
       if (score < bestScore) {
         bestScore = score;
         best = { line, s: line.cum[i - 1] + t * segLen, dir };
@@ -125,7 +126,7 @@ export function snapToNetwork(lat: number, lon: number, trackDeg: number, moving
     }
   }
   // A parked aircraft sits nose-in at its stand: centre a little back from the end that points at the terminal.
-  if (best && !moving && best.line.kind === "parking_position") {
+  if (best && parked && best.line.kind === "parking_position") {
     const { line } = best;
     const setback = Math.min(NOSE_SETBACK_M, line.length / 2);
     best = line.noseEnd === 1 ? { line, s: line.length - setback, dir: 1 } : { line, s: setback, dir: -1 };

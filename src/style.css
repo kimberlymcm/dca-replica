@@ -31,3 +31,4 @@ html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, sans-serif; colo
 .dot-GR { background: #00b140; }
 .dot-RD { background: #bf0d3e; }
 .station { width: 14px; height: 14px; border-radius: 50%; background: #0076bf; border: 3px solid #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.3); }
+.raw-dot { width: 7px; height: 7px; border-radius: 50%; background: #1a73e8; border: 1px solid #fff; }

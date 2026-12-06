@@ -54,6 +54,11 @@ interface Tracked {
   gs: number;
   onGround: boolean;
   t: number;
+  /** Last raw reported position, to work out heading from movement when the feed gives none. */
+  rawLat: number;
+  rawLon: number;
+  /** False for a moving aircraft whose direction is still a guess; it holds still until the next fix settles it. */
+  headingKnown: boolean;
   /** Set when the aircraft is on the ground and close enough to a runway or taxiway to follow it. */
   snap: Snap | null;
   // Gap between where the marker was drawn and the new fix; decays to zero so updates glide instead of snapping.
@@ -61,9 +66,27 @@ interface Tracked {
   offLon: number;
 }
 
+// ?debug=1 draws each aircraft's raw reported position as a blue dot, to compare against where it is drawn.
+const debug = view.has("debug");
+const rawDots = new Map<string, maplibregl.Marker>();
+
+function showRaw(p: Plane) {
+  if (!debug) return;
+  let dot = rawDots.get(p.hex);
+  if (!dot) {
+    const el = document.createElement("div");
+    el.className = "raw-dot";
+    dot = new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).addTo(map);
+    rawDots.set(p.hex, dot);
+  }
+  dot.setLngLat([p.lon, p.lat]);
+}
+
 const GLIDE_MS = 1000;
 const NM_PER_DEG_LAT = 60;
 const KT_TO_MPS = 0.514444;
+/** Least movement between fixes, in metres, that is trusted to give a heading. */
+const MIN_MOVE_M = 3;
 /** Below this ground speed an aircraft counts as parked, and its reported heading may be stale. */
 const MOVING_KT = 2;
 const tracked = new Map<string, Tracked>();
@@ -75,7 +98,7 @@ function predict(p: Tracked, now: number): [number, number, number] {
   const dt = now - p.t;
   if (p.snap) {
     const moving = p.gs >= MOVING_KT;
-    const to = moving ? advance(p.snap, p.gs * KT_TO_MPS * (dt / 1000)) : p.snap;
+    const to = moving && p.headingKnown ? advance(p.snap, p.gs * KT_TO_MPS * (dt / 1000)) : p.snap;
     const at = pointAt(to.line, to.s, to.dir);
     return [at.lat, at.lon, moving || !p.hasTrack ? at.bearing : p.track];
   }
@@ -97,10 +120,20 @@ function render(planes: Plane[]) {
   const seen = new Set<string>();
   for (const p of planes) {
     seen.add(p.hex);
-    const snap = p.onGround ? snapToNetwork(p.lat, p.lon, p.track, p.gs >= MOVING_KT) : null;
+    showRaw(p);
+    const existing = tracked.get(p.hex);
+    const moving = p.gs >= MOVING_KT;
+    // Heading from the feed, or failing that from how far the aircraft moved since the last fix.
+    let heading: number | null = p.hasTrack ? p.track : null;
+    if (heading === null && moving && existing) {
+      const dx = (p.lon - existing.rawLon) * 111_320 * Math.cos((p.lat * Math.PI) / 180);
+      const dy = (p.lat - existing.rawLat) * 110_950;
+      if (Math.hypot(dx, dy) >= MIN_MOVE_M) heading = ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
+    }
+    const headingKnown = heading !== null || !moving;
+    const snap = p.onGround ? snapToNetwork(p.lat, p.lon, heading, !moving) : null;
     // The fix is the snapped point when there is one, so the marker sits on the pavement.
     const anchor = snap ? pointAt(snap.line, snap.s, snap.dir) : p;
-    const existing = tracked.get(p.hex);
     if (!existing) {
       const el = document.createElement("div");
       el.className = "plane";
@@ -109,14 +142,17 @@ function render(planes: Plane[]) {
       const marker = new maplibregl.Marker({ element: el, rotationAlignment: "map" })
         .setLngLat([anchor.lon, anchor.lat])
         .addTo(map);
-      tracked.set(p.hex, { marker, ...p, snap, t: now, offLat: 0, offLon: 0 });
+      tracked.set(p.hex, { marker, ...p, rawLat: p.lat, rawLon: p.lon, headingKnown, snap, t: now, offLat: 0, offLon: 0 });
       continue;
     }
     // Where the marker is drawn right now, so the glide starts from there.
     const shown = existing.marker.getLngLat();
     existing.lat = anchor.lat;
     existing.lon = anchor.lon;
-    existing.track = p.track;
+    existing.track = heading ?? p.track;
+    existing.rawLat = p.lat;
+    existing.rawLon = p.lon;
+    existing.headingKnown = headingKnown;
     existing.hasTrack = p.hasTrack;
     existing.gs = p.gs;
     existing.onGround = p.onGround;
@@ -128,6 +164,8 @@ function render(planes: Plane[]) {
   for (const [hex, p] of tracked) {
     if (!seen.has(hex)) {
       p.marker.remove();
+      rawDots.get(hex)?.remove();
+      rawDots.delete(hex);
       tracked.delete(hex);
     }
   }

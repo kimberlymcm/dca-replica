@@ -1,9 +1,11 @@
 import maplibregl, { type RasterSourceSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
-import { DCA, METRO_POLL_MS, LABEL_MIN_ZOOM, PLANE_MIN_PX, PLANE_SIZE_M, POLL_MS, WEATHER_POLL_MS } from "./airport";
+import { DCA, METRO_POLL_MS, LABEL_MIN_ZOOM, PLANE_MIN_PX, PLANE_SIZE_M, POLL_MS, WEATHER_POLL_MS, WEATHER_RETRY_MS } from "./airport";
 import { DCA_STATION, LINE_NAME, fetchArrivals } from "./metro";
 import { addAirportLayers } from "./airport-layers";
+import { addFog } from "./fog";
+import { skyFilter, sunElevation } from "./sky";
 import { PALETTE, addToonLayers } from "./toon-style";
 import { aircraftSvg } from "./aircraft-art";
 import { advance, loadNetwork, pointAt, snapToNetwork, type Snap } from "./network";
@@ -41,8 +43,11 @@ const STREET_SOURCE: RasterSourceSpecification = {
 
 const map = new maplibregl.Map({
   container: "map",
-  center: [num("lon", DCA.lon), num("lat", DCA.lat)],
-  zoom: num("zoom", 12.5),
+  // Opens on the airfield, tilted a little, like Tiny SFO.
+  center: [num("lon", -77.0395), num("lat", 38.8505)],
+  zoom: num("zoom", 13.6),
+  pitch: num("pitch", 35),
+  maxPitch: 70,
   style: {
     version: 8,
     ...(toon
@@ -64,6 +69,8 @@ map.on("load", sizePlanes);
 
 interface Tracked {
   marker: maplibregl.Marker;
+  /** Flight-number label, a separate marker so it stays upright and readable when the map is tilted. */
+  tag: maplibregl.Marker;
   /** The latest report for this aircraft, for the details panel. */
   info: Plane;
   /** The plane image inside the marker; rotated by hand so the flight label beside it stays upright. */
@@ -134,7 +141,9 @@ function predict(p: Tracked, now: number): [number, number, number] {
 function place(p: Tracked, now: number) {
   const [lat, lon, rotation] = predict(p, now);
   const k = Math.max(0, 1 - (now - p.t) / GLIDE_MS);
-  p.marker.setLngLat([lon + p.offLon * k, lat + p.offLat * k]);
+  const at: [number, number] = [lon + p.offLon * k, lat + p.offLat * k];
+  p.marker.setLngLat(at);
+  p.tag.setLngLat(at);
   p.icon.style.transform = `rotate(${rotation.toFixed(1)}deg)`;
 }
 
@@ -163,18 +172,23 @@ function render(planes: Plane[]) {
       const icon = document.createElement("div");
       icon.className = "plane-icon";
       icon.innerHTML = aircraftSvg(p.flight);
-      const label = document.createElement("div");
-      label.className = "plane-label";
-      label.textContent = p.flight || p.hex.toUpperCase();
-      el.append(icon, label);
       el.addEventListener("click", (ev) => {
         ev.stopPropagation();
         select(p.hex);
       });
-      const marker = new maplibregl.Marker({ element: el })
+      el.append(icon);
+      // The plane lies flat on the map when tilted; its label does not.
+      const marker = new maplibregl.Marker({ element: el, pitchAlignment: "map", rotationAlignment: "map" })
         .setLngLat([anchor.lon, anchor.lat])
         .addTo(map);
-      tracked.set(p.hex, { marker, icon, info: p, ...p, rawLat: p.lat, rawLon: p.lon, headingKnown, snap, t: now, offLat: 0, offLon: 0 });
+      const label = document.createElement("div");
+      label.className = "plane-label";
+      label.textContent = p.flight || p.hex.toUpperCase();
+      const tagEl = document.createElement("div");
+      tagEl.className = "plane-tag";
+      tagEl.append(label);
+      const tag = new maplibregl.Marker({ element: tagEl }).setLngLat([anchor.lon, anchor.lat]).addTo(map);
+      tracked.set(p.hex, { marker, tag, icon, info: p, ...p, rawLat: p.lat, rawLon: p.lon, headingKnown, snap, t: now, offLat: 0, offLon: 0 });
       continue;
     }
     // Where the marker is drawn right now, so the glide starts from there.
@@ -197,6 +211,7 @@ function render(planes: Plane[]) {
   for (const [hex, p] of tracked) {
     if (!seen.has(hex)) {
       p.marker.remove();
+      p.tag.remove();
       rawDots.get(hex)?.remove();
       rawDots.delete(hex);
       tracked.delete(hex);
@@ -289,6 +304,8 @@ async function pollWeather() {
     wx.title = w.raw;
   } catch (err) {
     console.error(err);
+    // Try again soon rather than leaving the panel empty until the next scheduled poll.
+    setTimeout(pollWeather, WEATHER_RETRY_MS);
   }
 }
 
@@ -314,6 +331,8 @@ async function pollMetro() {
       : "No trains listed right now";
   } catch (err) {
     console.error(err);
+    // Try again soon rather than leaving the panel empty until the next scheduled poll.
+    setTimeout(pollWeather, WEATHER_RETRY_MS);
   }
 }
 
@@ -321,6 +340,22 @@ const stationEl = document.createElement("div");
 stationEl.className = "station";
 stationEl.title = "Reagan National Airport Metro station";
 new maplibregl.Marker({ element: stationEl }).setLngLat([DCA_STATION.lon, DCA_STATION.lat]).addTo(map);
+
+// Fog is on by default; ?fog=0 turns it off.
+if (view.get("fog") !== "0") addFog(map);
+
+// Tint the map for the time of day. ?time=HH:MM previews another time today.
+function applySky() {
+  const t = /^(\d{1,2}):(\d{2})$/.exec(view.get("time") ?? "");
+  const now = new Date();
+  if (t) now.setHours(Number(t[1]), Number(t[2]), 0, 0);
+  const tint = skyFilter(sunElevation(now, DCA.lat, DCA.lon));
+  map.getCanvas().style.filter = tint;
+  // The cloud gets the same tint, so it darkens at night along with the ground.
+  document.getElementById("fog")!.style.filter = `url(#cloud-edge) ${tint}`;
+}
+map.on("load", applySky);
+setInterval(applySky, 60_000);
 
 map.on("error", (e) => console.error("[map]", e.error?.message ?? e));
 

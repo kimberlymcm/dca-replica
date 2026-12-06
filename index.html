@@ -8,6 +8,13 @@
   </head>
   <body>
     <div id="map"></div>
+    <div id="fog" hidden></div>
+    <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+      <filter id="cloud-edge" x="-10%" y="-10%" width="120%" height="120%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.006 0.008" numOctaves="4" seed="7" result="noise" />
+        <feDisplacementMap in="SourceGraphic" in2="noise" scale="170" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+    </svg>
     <div id="hud">
       <div class="title">Tiny DCA <span id="count"></span></div>
       <div id="wx"></div>

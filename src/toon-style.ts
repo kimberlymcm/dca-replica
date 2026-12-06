@@ -50,6 +50,9 @@ export function addToonLayers(map: Map) {
   const fill = (id: string, source: string, filter: FilterSpecification, color: string, outline?: string) =>
     map.addLayer({ id, type: "fill", source, filter, paint: { "fill-color": color, ...(outline ? { "fill-outline-color": outline } : {}) } });
 
+  const extrude = (id: string, filter: ExpressionSpecification, color: string, height: number) =>
+    map.addLayer({ id, type: "fill-extrusion", source: AIRPORT, filter, paint: { "fill-extrusion-color": color, "fill-extrusion-height": height, "fill-extrusion-opacity": 1 } });
+
   // Land use, bottom to top.
   fill("built-up", SURROUNDINGS, all(areas, anyOf("landuse", ["residential", "commercial", "industrial", "retail"])), PALETTE.built);
   fill("green", SURROUNDINGS, all(areas, either(anyOf("landuse", ["grass", "meadow", "recreation_ground", "cemetery"]), anyOf("leisure", ["park", "garden", "golf_course", "pitch"]), anyOf("natural", ["grassland", "scrub", "wetland"]))), PALETTE.grass);
@@ -67,17 +70,29 @@ export function addToonLayers(map: Map) {
   map.addLayer({ id: "road", type: "line", source: SURROUNDINGS, filter: roadFilter, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["case", major, PALETTE.highway, PALETTE.road], "line-width": width(0.9, 16) } });
   map.addLayer({ id: "rail", type: "line", source: SURROUNDINGS, filter: all(lines, has("railway")), paint: { "line-color": PALETTE.rail, "line-width": width(0.5, 3), "line-dasharray": [3, 2] } });
 
-  fill("buildings", SURROUNDINGS, all(areas, has("building")), PALETTE.building, PALETTE.buildingEdge);
+  // Buildings are extruded; they look flat from straight above and solid when the map is tilted. Height comes from the
+  // OSM `height` tag, else floors * 3.3 m, else about three floors.
+  map.addLayer({
+    id: "buildings",
+    type: "fill-extrusion",
+    source: SURROUNDINGS,
+    filter: all(areas, has("building")),
+    paint: {
+      "fill-extrusion-color": PALETTE.building,
+      "fill-extrusion-height": ["to-number", prop("height"), ["*", ["to-number", prop("building:levels"), 3], 3.3]],
+      "fill-extrusion-opacity": 1,
+    },
+  });
 
   // The airport itself.
   fill("apron", AIRPORT, eq("aeroway", "apron"), PALETTE.apron);
-  fill("hangar", AIRPORT, eq("aeroway", "hangar"), PALETTE.hangar, PALETTE.buildingEdge);
+  extrude("hangar", eq("aeroway", "hangar"), PALETTE.hangar, 10);
   const taxi = anyOf("aeroway", ["taxiway", "taxilane"]);
   map.addLayer({ id: "taxiway-edge", type: "line", source: AIRPORT, filter: taxi, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": PALETTE.taxiEdge, "line-width": width(1.3, 26) } });
   map.addLayer({ id: "taxiway", type: "line", source: AIRPORT, filter: taxi, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": PALETTE.asphalt, "line-width": width(0.9, 21) } });
   map.addLayer({ id: "runway-edge", type: "line", source: AIRPORT, filter: anyOf("aeroway", ["runway", "stopway"]), paint: { "line-color": PALETTE.taxiEdge, "line-width": width(2.6, 46) } });
   map.addLayer({ id: "runway", type: "line", source: AIRPORT, filter: anyOf("aeroway", ["runway", "stopway"]), paint: { "line-color": PALETTE.runway, "line-width": width(2.2, 41) } });
-  fill("terminal", AIRPORT, eq("aeroway", "terminal"), PALETTE.terminal, PALETTE.terminalEdge);
+  extrude("terminal", eq("aeroway", "terminal"), PALETTE.terminal, 14);
   map.addLayer({ id: "jet-bridge", type: "line", source: AIRPORT, filter: eq("aeroway", "jet_bridge"), paint: { "line-color": PALETTE.bridge, "line-width": width(0.5, 7) } });
 
   // Painted markings, only once zoomed in far enough to see them.

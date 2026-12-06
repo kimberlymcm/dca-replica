@@ -10,3 +10,5 @@ export const PLANE_SIZE_M = 36;
 export const PLANE_MIN_PX = 12;
 /** Flight-number labels appear from this zoom level. */
 export const LABEL_MIN_ZOOM = 14.5;
+/** How soon to retry the weather after a failed request. */
+export const WEATHER_RETRY_MS = 30 * 1000;

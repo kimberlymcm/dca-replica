@@ -1,27 +1,23 @@
 // Downloads the land around DCA (water, grass, roads, rail, buildings, airport boundary) from OpenStreetMap
 // and writes public/surroundings.geojson, which the illustrated map style draws. Run with `npm run fetch-surroundings`.
-import { writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 
-const BBOX = "38.838,-77.058,38.866,-77.028"; // south, west, north, east
-const QUERY = `[out:json][timeout:90];
-(
-  way["natural"~"^(water|wetland|wood|scrub|grassland|beach)$"](${BBOX});
-  relation["natural"~"^(water|wetland|wood|scrub|grassland)$"](${BBOX});
-  way["waterway"="riverbank"](${BBOX});
-  relation["waterway"="riverbank"](${BBOX});
-  way["landuse"~"^(grass|meadow|forest|recreation_ground|cemetery|residential|commercial|industrial|retail|railway)$"](${BBOX});
-  way["leisure"~"^(park|golf_course|pitch|garden|marina)$"](${BBOX});
-  way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|residential|unclassified|service)$"](${BBOX});
-  way["railway"~"^(rail|subway|light_rail)$"](${BBOX});
-  way["building"](${BBOX});
-  way["aeroway"="aerodrome"](${BBOX});
-  relation["aeroway"="aerodrome"](${BBOX});
-);
-out geom;`;
+const BBOX = "38.826,-77.070,38.876,-77.015"; // south, west, north, east
+// One Overpass request per kind of feature: a single request for the whole area is too heavy for the public servers.
+const PARTS = [
+  `way["natural"~"^(water|wetland|wood|scrub|grassland|beach)$"](${BBOX});relation["natural"~"^(water|wetland|wood|scrub|grassland)$"](${BBOX});way["waterway"="riverbank"](${BBOX});relation["waterway"="riverbank"](${BBOX});`,
+  `way["landuse"~"^(grass|meadow|forest|recreation_ground|cemetery|residential|commercial|industrial|retail|railway)$"](${BBOX});way["leisure"~"^(park|golf_course|pitch|garden|marina)$"](${BBOX});`,
+  `way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|residential|unclassified)$"](${BBOX});`,
+  `way["highway"="service"](${BBOX});way["railway"~"^(rail|subway|light_rail)$"](${BBOX});`,
+  `way["aeroway"="aerodrome"](${BBOX});relation["aeroway"="aerodrome"](${BBOX});`,
+  `way["building"](${BBOX});`,
+];
+const query = (body) => `[out:json][timeout:120];(${body});out geom;`;
 const MIRRORS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
 
-async function fetchOverpass() {
-  for (let attempt = 1; attempt <= 3; attempt++) {
+async function fetchOverpass(QUERY) {
+  for (let attempt = 1; attempt <= 5; attempt++) {
     for (const url of MIRRORS) {
       try {
         const res = await fetch(url, {
@@ -104,11 +100,27 @@ function toFeatures(elements) {
 }
 
 const KEEP = ["natural", "waterway", "landuse", "leisure", "highway", "railway", "building", "aeroway", "bridge", "tunnel", "layer", "height", "building:levels", "name"];
-const geojson = { features: toFeatures((await fetchOverpass()).elements) };
+const elements = new Map();
+// Each finished part is cached on disk, so a rerun after a failure only fetches what is still missing.
+await mkdir(".cache/overpass", { recursive: true });
+for (const part of PARTS) {
+  const file = `.cache/overpass/${createHash("sha1").update(query(part)).digest("hex").slice(0, 12)}.json`;
+  let got;
+  try {
+    got = JSON.parse(await readFile(file, "utf8"));
+  } catch {
+    got = (await fetchOverpass(query(part))).elements;
+    await writeFile(file, JSON.stringify(got));
+  }
+  for (const e of got) elements.set(`${e.type}/${e.id}`, e);
+  console.log(`  ${got.length} elements`);
+}
+const geojson = { features: toFeatures([...elements.values()]) };
 for (const f of geojson.features) {
   f.properties = Object.fromEntries(Object.entries(f.properties ?? {}).filter(([k]) => KEEP.includes(k)));
 }
-const text = JSON.stringify({ type: "FeatureCollection", features: geojson.features });
+// Six decimal places is about 10 cm, far finer than the map can show, and shrinks the file a lot.
+const text = JSON.stringify({ type: "FeatureCollection", features: geojson.features }, (key, value) => (typeof value === "number" && !Number.isInteger(value) ? Math.round(value * 1e6) / 1e6 : value));
 await writeFile("public/surroundings.geojson", text);
 
 const counts = {};

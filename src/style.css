@@ -5,8 +5,16 @@ html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, sans-serif; colo
   padding: 8px 12px; background: #fff; border-radius: 8px;
   box-shadow: 0 0 0 1px rgb(29 39 51 / 0.08), 0 2px 8px rgb(29 39 51 / 0.06);
 }
-.plane { width: var(--plane-size, 14px); height: var(--plane-size, 14px); color: #c0392b; }
-.plane svg { width: 100%; height: 100%; fill: currentColor; }
+.plane { width: var(--plane-size, 14px); height: var(--plane-size, 14px); }
+.plane-icon { width: 100%; height: 100%; filter: drop-shadow(1px 2px 1.5px rgb(0 0 0 / 0.45)); }
+.plane-icon svg { display: block; width: 100%; height: 100%; }
+.plane-label {
+  display: none;
+  position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); margin-bottom: 1px;
+  font: 600 11px/1.1 system-ui, sans-serif; letter-spacing: 0.02em; white-space: nowrap; color: #1d2733;
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 2px #fff;
+  pointer-events: none;
+}
 #hud .title { font-weight: 600; }
 #wx { margin-top: 4px; color: #3b4a57; }
 .cat { font-weight: 600; }
@@ -32,3 +40,4 @@ html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, sans-serif; colo
 .dot-RD { background: #bf0d3e; }
 .station { width: 14px; height: 14px; border-radius: 50%; background: #0076bf; border: 3px solid #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.3); }
 .raw-dot { width: 7px; height: 7px; border-radius: 50%; background: #1a73e8; border: 1px solid #fff; }
+#map.labels-on .plane-label { display: block; }

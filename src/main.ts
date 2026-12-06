@@ -1,9 +1,10 @@
-import maplibregl from "maplibre-gl";
+import maplibregl, { type RasterSourceSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
-import { DCA, METRO_POLL_MS, PLANE_MIN_PX, PLANE_SIZE_M, POLL_MS, WEATHER_POLL_MS } from "./airport";
+import { DCA, METRO_POLL_MS, LABEL_MIN_ZOOM, PLANE_MIN_PX, PLANE_SIZE_M, POLL_MS, WEATHER_POLL_MS } from "./airport";
 import { DCA_STATION, LINE_NAME, fetchArrivals } from "./metro";
 import { addAirportLayers } from "./airport-layers";
+import { aircraftSvg } from "./aircraft-art";
 import { advance, loadNetwork, pointAt, snapToNetwork, type Snap } from "./network";
 import { fetchPlanes, type Plane } from "./planes";
 import { describeWeather, fetchWeather } from "./weather";
@@ -12,23 +13,35 @@ import { describeWeather, fetchWeather } from "./weather";
 const view = new URLSearchParams(location.search);
 const num = (key: string, fallback: number) => (Number.isFinite(parseFloat(view.get(key) ?? "")) ? parseFloat(view.get(key)!) : fallback);
 
+// Satellite imagery by default; ?style=map switches to the OpenStreetMap street map with drawn airport layers.
+const satellite = view.get("style") !== "map";
+
+const SATELLITE_SOURCE: RasterSourceSpecification = {
+  type: "raster",
+  tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+  tileSize: 256,
+  // Imagery runs to zoom 19 here; beyond that MapLibre scales up the last level.
+  maxzoom: 19,
+  attribution: "Imagery © Esri, Maxar, Earthstar Geographics",
+};
+
+const STREET_SOURCE: RasterSourceSpecification = {
+  type: "raster",
+  tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+  tileSize: 256,
+  // tile.openstreetmap.org has no tiles past zoom 19; beyond that MapLibre scales up the last level.
+  maxzoom: 19,
+  attribution: "© OpenStreetMap contributors",
+};
+
 const map = new maplibregl.Map({
   container: "map",
   center: [num("lon", DCA.lon), num("lat", DCA.lat)],
   zoom: num("zoom", 12.5),
   style: {
     version: 8,
-    sources: {
-      osm: {
-        type: "raster",
-        tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-        tileSize: 256,
-        // tile.openstreetmap.org has no tiles past zoom 19; beyond that MapLibre scales up the last level.
-        maxzoom: 19,
-        attribution: "© OpenStreetMap contributors",
-      },
-    },
-    layers: [{ id: "osm", type: "raster", source: "osm" }],
+    sources: { base: satellite ? SATELLITE_SOURCE : STREET_SOURCE },
+    layers: [{ id: "base", type: "raster", source: "base" }],
   },
 });
 
@@ -37,15 +50,16 @@ function sizePlanes() {
   const metresPerPx = (78271.517 * Math.cos((DCA.lat * Math.PI) / 180)) / 2 ** map.getZoom();
   const px = Math.max(PLANE_MIN_PX, PLANE_SIZE_M / metresPerPx);
   map.getContainer().style.setProperty("--plane-size", `${px.toFixed(1)}px`);
+  // Flight labels only once zoomed in far enough that they do not pile up on each other.
+  map.getContainer().classList.toggle("labels-on", map.getZoom() >= LABEL_MIN_ZOOM);
 }
 map.on("zoom", sizePlanes);
 map.on("load", sizePlanes);
 
-const PLANE_SVG =
-  '<svg viewBox="0 0 24 24"><path d="M12 2l2 7 8 4v2l-8-2v5l2 2v1l-4-1-4 1v-1l2-2v-5l-8 2v-2l8-4z"/></svg>';
-
 interface Tracked {
   marker: maplibregl.Marker;
+  /** The plane image inside the marker; rotated by hand so the flight label beside it stays upright. */
+  icon: HTMLElement;
   // Last reported fix and when it arrived.
   lat: number;
   lon: number;
@@ -112,7 +126,8 @@ function predict(p: Tracked, now: number): [number, number, number] {
 function place(p: Tracked, now: number) {
   const [lat, lon, rotation] = predict(p, now);
   const k = Math.max(0, 1 - (now - p.t) / GLIDE_MS);
-  p.marker.setLngLat([lon + p.offLon * k, lat + p.offLat * k]).setRotation(rotation);
+  p.marker.setLngLat([lon + p.offLon * k, lat + p.offLat * k]);
+  p.icon.style.transform = `rotate(${rotation.toFixed(1)}deg)`;
 }
 
 function render(planes: Plane[]) {
@@ -137,12 +152,17 @@ function render(planes: Plane[]) {
     if (!existing) {
       const el = document.createElement("div");
       el.className = "plane";
-      el.innerHTML = PLANE_SVG;
-      el.title = p.flight || p.hex;
-      const marker = new maplibregl.Marker({ element: el, rotationAlignment: "map" })
+      const icon = document.createElement("div");
+      icon.className = "plane-icon";
+      icon.innerHTML = aircraftSvg(p.flight);
+      const label = document.createElement("div");
+      label.className = "plane-label";
+      label.textContent = p.flight || p.hex.toUpperCase();
+      el.append(icon, label);
+      const marker = new maplibregl.Marker({ element: el })
         .setLngLat([anchor.lon, anchor.lat])
         .addTo(map);
-      tracked.set(p.hex, { marker, ...p, rawLat: p.lat, rawLon: p.lon, headingKnown, snap, t: now, offLat: 0, offLon: 0 });
+      tracked.set(p.hex, { marker, icon, ...p, rawLat: p.lat, rawLon: p.lon, headingKnown, snap, t: now, offLat: 0, offLon: 0 });
       continue;
     }
     // Where the marker is drawn right now, so the glide starts from there.
@@ -233,7 +253,7 @@ new maplibregl.Marker({ element: stationEl }).setLngLat([DCA_STATION.lon, DCA_ST
 map.on("error", (e) => console.error("[map]", e.error?.message ?? e));
 
 map.on("load", () => {
-  addAirportLayers(map);
+  if (!satellite) addAirportLayers(map);
   loadNetwork().catch((err) => console.error(err));
   pollMetro();
   setInterval(pollMetro, METRO_POLL_MS);

@@ -12,8 +12,8 @@ export function addAirportLayers(map: Map) {
   map.addSource(SOURCE, { type: "geojson", data: "/airport.geojson" });
 
   // Mute the street map so the airport stands out.
-  map.setPaintProperty("osm", "raster-saturation", -0.7);
-  map.setPaintProperty("osm", "raster-opacity", 0.55);
+  map.setPaintProperty("base", "raster-saturation", -0.7);
+  map.setPaintProperty("base", "raster-opacity", 0.55);
 
   map.addLayer({ id: "apron", type: "fill", source: SOURCE, filter: is("apron") as never, paint: { "fill-color": "#c9cdd2" } });
   map.addLayer({ id: "hangar", type: "fill", source: SOURCE, filter: is("hangar") as never, paint: { "fill-color": "#aab0b8" } });

@@ -1,0 +1,131 @@
+import { DCA } from "./airport";
+
+// The airport's drivable surface (runways, taxiways, taxilanes, stands) as polylines in local metres,
+// so aircraft on the ground can be snapped to it and move along it instead of in straight lines.
+
+const KX = 111_320 * Math.cos((DCA.lat * Math.PI) / 180); // metres per degree of longitude
+const KY = 110_950; // metres per degree of latitude
+
+const SURFACES = new Set(["runway", "taxiway", "taxilane", "parking_position"]);
+/** Snapping gives up beyond this distance from any surface. */
+const MAX_SNAP_M = 50;
+/** Metres of snap distance one degree of heading mismatch is worth, so a plane prefers the way it is facing. */
+const HEADING_WEIGHT_M = 0.3;
+
+export interface Line {
+  kind: string;
+  /** For stands: which end (0 = start, 1 = end) points at the terminal, i.e. where an aircraft parks nose-in. */
+  noseEnd?: 0 | 1;
+  pts: [number, number][];
+  /** Cumulative length at each point. */
+  cum: number[];
+  length: number;
+}
+
+export interface Snap {
+  line: Line;
+  /** Distance along the line, in metres. */
+  s: number;
+  /** +1 if the aircraft travels towards the line's end, -1 towards its start. */
+  dir: 1 | -1;
+}
+
+let lines: Line[] = [];
+
+const toLocal = (lat: number, lon: number): [number, number] => [(lon - DCA.lon) * KX, (lat - DCA.lat) * KY];
+const toLatLon = (x: number, y: number): [number, number] => [DCA.lat + y / KY, DCA.lon + x / KX];
+
+const angleDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
+
+/** How far back from its nose end a parked aircraft's centre sits, in metres. */
+const NOSE_SETBACK_M = 20;
+
+type Geometry = { type: string; coordinates: [number, number][] | [number, number][][] };
+
+export async function loadNetwork(): Promise<void> {
+  const res = await fetch("/airport.geojson");
+  if (!res.ok) throw new Error(`airport.geojson ${res.status}`);
+  const data = (await res.json()) as {
+    features: { properties: { aeroway: string }; geometry: Geometry }[];
+  };
+  // Terminal outlines and jet bridges as segments: what a stand's nose end points at.
+  const walls: [number, number, number, number][] = [];
+  for (const f of data.features) {
+    if (f.properties.aeroway !== "terminal" && f.properties.aeroway !== "jet_bridge") continue;
+    const ring = f.geometry.type === "Polygon" ? (f.geometry.coordinates as [number, number][][])[0] : (f.geometry.coordinates as [number, number][]);
+    const pts = ring.map(([lon, lat]) => toLocal(lat, lon));
+    for (let i = 1; i < pts.length; i++) walls.push([...pts[i - 1], ...pts[i]]);
+  }
+  const nearest = ([px, py]: [number, number]) => {
+    let min = Infinity;
+    for (const [ax, ay, bx, by] of walls) {
+      const dx = bx - ax;
+      const dy = by - ay;
+      const t = dx || dy ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy))) : 0;
+      min = Math.min(min, Math.hypot(px - (ax + t * dx), py - (ay + t * dy)));
+    }
+    return min;
+  };
+
+  lines = data.features
+    .filter((f) => SURFACES.has(f.properties.aeroway) && f.geometry.type === "LineString")
+    .map((f) => {
+      const pts = (f.geometry.coordinates as [number, number][]).map(([lon, lat]) => toLocal(lat, lon));
+      const cum = [0];
+      for (let i = 1; i < pts.length; i++) {
+        cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      }
+      const kind = f.properties.aeroway;
+      const noseEnd = kind === "parking_position" ? (nearest(pts[pts.length - 1]) < nearest(pts[0]) ? 1 : 0) : undefined;
+      return { kind, noseEnd, pts, cum, length: cum[cum.length - 1] };
+    });
+}
+
+/** Snap a ground position to the nearest surface, preferring lines that run the way the aircraft is heading. */
+export function snapToNetwork(lat: number, lon: number, trackDeg: number, moving: boolean): Snap | null {
+  const [px, py] = toLocal(lat, lon);
+  let best: Snap | null = null;
+  let bestScore = Infinity;
+  for (const line of lines) {
+    for (let i = 1; i < line.pts.length; i++) {
+      const [ax, ay] = line.pts[i - 1];
+      const [bx, by] = line.pts[i];
+      const dx = bx - ax;
+      const dy = by - ay;
+      const segLen = line.cum[i] - line.cum[i - 1];
+      if (segLen === 0) continue;
+      const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (segLen * segLen)));
+      const dist = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+      if (dist > MAX_SNAP_M) continue;
+      const bearing = ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
+      const dir = angleDiff(trackDeg, bearing) <= 90 ? 1 : -1;
+      const mismatch = angleDiff(trackDeg, dir === 1 ? bearing : (bearing + 180) % 360);
+      const score = dist + (moving ? mismatch * HEADING_WEIGHT_M : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = { line, s: line.cum[i - 1] + t * segLen, dir };
+      }
+    }
+  }
+  // A parked aircraft sits nose-in at its stand: centre a little back from the end that points at the terminal.
+  if (best && !moving && best.line.kind === "parking_position") {
+    const { line } = best;
+    const setback = Math.min(NOSE_SETBACK_M, line.length / 2);
+    best = line.noseEnd === 1 ? { line, s: line.length - setback, dir: 1 } : { line, s: setback, dir: -1 };
+  }
+  return best;
+}
+
+/** Position and travel bearing at distance `s` along a line. */
+export function pointAt(line: Line, s: number, dir: 1 | -1): { lat: number; lon: number; bearing: number } {
+  const d = Math.max(0, Math.min(line.length, s));
+  let i = 1;
+  while (i < line.pts.length - 1 && line.cum[i] < d) i++;
+  const [ax, ay] = line.pts[i - 1];
+  const [bx, by] = line.pts[i];
+  const segLen = line.cum[i] - line.cum[i - 1] || 1;
+  const t = (d - line.cum[i - 1]) / segLen;
+  const [lat, lon] = toLatLon(ax + t * (bx - ax), ay + t * (by - ay));
+  const bearing = ((Math.atan2(bx - ax, by - ay) * 180) / Math.PI + (dir === 1 ? 0 : 180) + 360) % 360;
+  return { lat, lon, bearing };
+}

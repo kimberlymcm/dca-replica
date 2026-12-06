@@ -6,6 +6,8 @@ export interface Plane {
   lat: number;
   lon: number;
   track: number;
+  /** False when the feed gave no heading (typically parked aircraft), so `track` is a placeholder. */
+  hasTrack: boolean;
   /** Ground speed in knots. */
   gs: number;
   onGround: boolean;
@@ -35,6 +37,7 @@ export async function fetchPlanes(): Promise<Plane[]> {
       lat: a.lat!,
       lon: a.lon!,
       track: a.track ?? 0,
+      hasTrack: a.track !== undefined,
       gs: a.gs ?? 0,
       onGround: a.alt_baro === "ground",
     }));

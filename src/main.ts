@@ -47,7 +47,7 @@ const map = new maplibregl.Map({
   // Opens on the airfield, tilted a little, like Tiny SFO.
   center: [num("lon", -77.0395), num("lat", 38.8505)],
   zoom: num("zoom", 13.6),
-  pitch: num("pitch", 35),
+  pitch: num("pitch", 55),
   maxPitch: 70,
   style: {
     version: 8,
@@ -58,9 +58,12 @@ const map = new maplibregl.Map({
 });
 
 // Scale plane icons to true size: metres per pixel at DCA's latitude (MapLibre uses 512 px tiles).
+let metresPerPx = 1;
+let planePx = PLANE_MIN_PX;
 function sizePlanes() {
-  const metresPerPx = (78271.517 * Math.cos((DCA.lat * Math.PI) / 180)) / 2 ** map.getZoom();
+  metresPerPx = (78271.517 * Math.cos((DCA.lat * Math.PI) / 180)) / 2 ** map.getZoom();
   const px = Math.max(PLANE_MIN_PX, PLANE_SIZE_M / metresPerPx);
+  planePx = px;
   map.getContainer().style.setProperty("--plane-size", `${px.toFixed(1)}px`);
   // Flight labels only once zoomed in far enough that they do not pile up on each other.
   map.getContainer().classList.toggle("labels-on", map.getZoom() >= LABEL_MIN_ZOOM);
@@ -96,8 +99,15 @@ interface Tracked {
   offLon: number;
   /** How long the current glide takes: longer when the aircraft has just taken off or touched down. */
   glideMs: number;
-  /** How far off the ground, as a fraction of the plane's size (0 on the ground); sets shadow offset and scale. */
-  lift: number;
+  /** The shadow on the ground, which stays put while the plane body rises above it. */
+  shadow: HTMLElement;
+  shadowIcon: HTMLElement;
+  /** Altitude (metres) and climb rate (metres/second) at the last fix. */
+  altM: number;
+  climbMps: number;
+  /** Altitude as drawn, eased towards where the climb rate says it should be. */
+  shownAltM: number;
+  lastDrawn: number;
 }
 
 // ?debug=1 draws each aircraft's raw reported position as a blue dot, to compare against where it is drawn.
@@ -119,9 +129,16 @@ function showRaw(p: Plane) {
 const GLIDE_MS = 1200;
 /** A longer glide when an aircraft changes between flying and the ground, so it does not hop onto the runway. */
 const TRANSITION_GLIDE_MS = 3000;
-/** Lift is a fraction of the plane's own size, so it looks right at any zoom: full lift at this altitude. */
-const FULL_LIFT_FT = 4000;
-const MAX_LIFT = 0.7;
+/** Altitude is drawn to scale (a plane at 1,000 ft rises that far above its shadow), eased over this long between updates. */
+const ALTITUDE_EASE_MS = 600;
+const FT_TO_M = 0.3048;
+/** How far a plane's shadow trails it across the ground, as a fraction of its altitude, and the most it trails (in plane lengths). */
+const SHADOW_OFFSET = 0.45;
+const MAX_SHADOW_TRAIL = 2;
+/** Shadows fade out with altitude and are gone by this height (about 1,500 ft); a high plane's shadow would otherwise land far from it. */
+const SHADOW_FADE_M = 450;
+/** The most a plane is drawn lifted, in pixels; anything higher is far off the screen anyway. */
+const MAX_UP_PX = 4000;
 const NM_PER_DEG_LAT = 60;
 const KT_TO_MPS = 0.514444;
 /** Least movement between fixes, in metres, that is trusted to give a heading. */
@@ -154,11 +171,26 @@ function place(p: Tracked, now: number) {
   const at: [number, number] = [lon + p.offLon * k, lat + p.offLat * k];
   p.marker.setLngLat(at);
   p.tag.setLngLat(at);
-  // Aircraft in the air are drawn slightly larger, with their shadow set off from them, which eases back to nothing as they land.
-  p.icon.style.transform = `rotate(${rotation.toFixed(1)}deg) scale(${(1 + p.lift * 0.3).toFixed(3)})`;
+
+  // Altitude eases towards where the climb rate says the plane is now (0 on the ground).
+  const target = Math.max(0, p.altM + p.climbMps * ((now - p.t) / 1000));
+  p.shownAltM += (target - p.shownAltM) * (1 - Math.exp(-(now - p.lastDrawn) / ALTITUDE_EASE_MS));
+  p.lastDrawn = now;
+
+  // The body rises straight up the screen. The marker lies in the tilted map's own plane, where "up" is translateZ,
+  // which projects to altitude * sin(pitch) pixels. The shadow stays on the ground, trailing away as the plane climbs.
+  const upPx = Math.min(MAX_UP_PX, p.shownAltM / metresPerPx);
+  p.icon.style.transform = `translateZ(${upPx.toFixed(1)}px) rotate(${rotation.toFixed(1)}deg)`;
+  const trail = Math.min(upPx * SHADOW_OFFSET, MAX_SHADOW_TRAIL * planePx).toFixed(1);
+  p.shadow.style.transform = `translate(${trail}px, ${trail}px)`;
+  p.shadow.style.opacity = Math.max(0, 1 - p.shownAltM / SHADOW_FADE_M).toFixed(2);
+  p.shadowIcon.style.transform = `rotate(${rotation.toFixed(1)}deg)`;
+  // The flight label rides above the plane.
+  p.tag.getElement().style.setProperty("--lift", `${(upPx * Math.sin((map.getPitch() * Math.PI) / 180)).toFixed(1)}px`);
 }
 
-const liftFor = (p: Plane) => (p.onGround ? 0 : Math.min(MAX_LIFT, ((p.altFt ?? 0) / FULL_LIFT_FT) * MAX_LIFT));
+const altitudeM = (p: Plane) => (p.onGround ? 0 : (p.altFt ?? 0) * FT_TO_M);
+const climbMps = (p: Plane) => (p.onGround ? 0 : (p.vRate * FT_TO_M) / 60);
 
 function render(planes: Plane[]) {
   const now = performance.now();
@@ -189,7 +221,14 @@ function render(planes: Plane[]) {
         ev.stopPropagation();
         select(p.hex);
       });
-      el.append(icon);
+      // A black silhouette on the ground under the plane; the body above it is lifted by its altitude.
+      const shadow = document.createElement("div");
+      shadow.className = "plane-shadow";
+      const shadowIcon = document.createElement("div");
+      shadowIcon.className = "plane-shadow-icon";
+      shadowIcon.innerHTML = aircraftSvg(p.flight);
+      shadow.append(shadowIcon);
+      el.append(shadow, icon);
       // The plane lies flat on the map when tilted; its label does not.
       const marker = new maplibregl.Marker({ element: el, pitchAlignment: "map", rotationAlignment: "map" })
         .setLngLat([anchor.lon, anchor.lat])
@@ -201,9 +240,11 @@ function render(planes: Plane[]) {
       tagEl.className = "plane-tag";
       tagEl.append(label);
       const tag = new maplibregl.Marker({ element: tagEl }).setLngLat([anchor.lon, anchor.lat]).addTo(map);
-      const lift = liftFor(p);
-      icon.style.setProperty("--lift", lift.toFixed(3));
-      tracked.set(p.hex, { marker, tag, icon, info: p, ...p, rawLat: p.lat, rawLon: p.lon, headingKnown, snap, t: now, offLat: 0, offLon: 0, glideMs: GLIDE_MS, lift });
+      tracked.set(p.hex, {
+        marker, tag, icon, shadow, shadowIcon, info: p, ...p,
+        rawLat: p.lat, rawLon: p.lon, headingKnown, snap, t: now, offLat: 0, offLon: 0, glideMs: GLIDE_MS,
+        altM: altitudeM(p), climbMps: climbMps(p), shownAltM: altitudeM(p), lastDrawn: now,
+      });
       continue;
     }
     // Where the marker is drawn right now, so the glide starts from there.
@@ -219,8 +260,8 @@ function render(planes: Plane[]) {
     existing.gs = p.gs;
     existing.glideMs = existing.onGround !== p.onGround ? TRANSITION_GLIDE_MS : GLIDE_MS;
     existing.onGround = p.onGround;
-    existing.lift = liftFor(p);
-    existing.icon.style.setProperty("--lift", existing.lift.toFixed(3));
+    existing.altM = altitudeM(p);
+    existing.climbMps = climbMps(p);
     existing.snap = snap;
     existing.t = now;
     existing.offLat = shown.lat - anchor.lat;
@@ -374,6 +415,9 @@ function applySky() {
 }
 map.on("load", applySky);
 setInterval(applySky, 60_000);
+
+// Zoom buttons and a compass that also shows and resets the tilt.
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
 
 map.on("error", (e) => console.error("[map]", e.error?.message ?? e));
 

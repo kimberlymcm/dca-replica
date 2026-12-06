@@ -17,8 +17,9 @@ import { describeWeather, fetchWeather } from "./weather";
 const view = new URLSearchParams(location.search);
 const num = (key: string, fallback: number) => (Number.isFinite(parseFloat(view.get(key) ?? "")) ? parseFloat(view.get(key)!) : fallback);
 
-// ?style=toon (default) is the illustrated map, satellite is aerial photography, map is the OpenStreetMap street map.
-const styleName = view.get("style") ?? "toon";
+// ?style=toon (default) is the illustrated map; satellite (Esri imagery) and map (OpenStreetMap's tile server) are for local
+// development only, since both have usage terms that do not suit a public site.
+const styleName = import.meta.env.DEV ? (view.get("style") ?? "toon") : "toon";
 const satellite = styleName === "satellite";
 const toon = styleName === "toon";
 document.getElementById("imagery-credit")!.hidden = !satellite;

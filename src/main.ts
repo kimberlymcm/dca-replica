@@ -44,9 +44,9 @@ const STREET_SOURCE: RasterSourceSpecification = {
 
 const map = new maplibregl.Map({
   container: "map",
-  // Opens on the airfield, tilted a little, like Tiny SFO.
-  center: [num("lon", -77.0395), num("lat", 38.8505)],
-  zoom: num("zoom", 13.6),
+  // Opens on the terminal and runways, tilted and close enough that the flight-number labels show straight away.
+  center: [num("lon", -77.0405), num("lat", 38.8525)],
+  zoom: num("zoom", 15.2),
   pitch: num("pitch", 55),
   maxPitch: 70,
   style: {

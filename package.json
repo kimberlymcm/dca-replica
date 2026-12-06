@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "fetch-airport": "node scripts/fetch-airport.mjs",
-    "screenshot": "node scripts/screenshot.mjs"
+    "screenshot": "node scripts/screenshot.mjs",
+    "fetch-surroundings": "node scripts/fetch-surroundings.mjs"
   },
   "dependencies": {
     "maplibre-gl": "^5.24.1"

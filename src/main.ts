@@ -4,6 +4,7 @@ import "./style.css";
 import { DCA, METRO_POLL_MS, LABEL_MIN_ZOOM, PLANE_MIN_PX, PLANE_SIZE_M, POLL_MS, WEATHER_POLL_MS } from "./airport";
 import { DCA_STATION, LINE_NAME, fetchArrivals } from "./metro";
 import { addAirportLayers } from "./airport-layers";
+import { PALETTE, addToonLayers } from "./toon-style";
 import { aircraftSvg } from "./aircraft-art";
 import { advance, loadNetwork, pointAt, snapToNetwork, type Snap } from "./network";
 import { fetchPlanes, type Plane } from "./planes";
@@ -13,8 +14,11 @@ import { describeWeather, fetchWeather } from "./weather";
 const view = new URLSearchParams(location.search);
 const num = (key: string, fallback: number) => (Number.isFinite(parseFloat(view.get(key) ?? "")) ? parseFloat(view.get(key)!) : fallback);
 
-// Satellite imagery by default; ?style=map switches to the OpenStreetMap street map with drawn airport layers.
-const satellite = view.get("style") !== "map";
+// ?style=toon (default) is the illustrated map, satellite is aerial photography, map is the OpenStreetMap street map.
+const styleName = view.get("style") ?? "toon";
+const satellite = styleName === "satellite";
+const toon = styleName === "toon";
+document.getElementById("imagery-credit")!.hidden = !satellite;
 
 const SATELLITE_SOURCE: RasterSourceSpecification = {
   type: "raster",
@@ -40,8 +44,9 @@ const map = new maplibregl.Map({
   zoom: num("zoom", 12.5),
   style: {
     version: 8,
-    sources: { base: satellite ? SATELLITE_SOURCE : STREET_SOURCE },
-    layers: [{ id: "base", type: "raster", source: "base" }],
+    ...(toon
+      ? { sources: {}, layers: [{ id: "base", type: "background" as const, paint: { "background-color": PALETTE.land } }] }
+      : { sources: { base: satellite ? SATELLITE_SOURCE : STREET_SOURCE }, layers: [{ id: "base", type: "raster" as const, source: "base" }] }),
   },
 });
 
@@ -253,7 +258,8 @@ new maplibregl.Marker({ element: stationEl }).setLngLat([DCA_STATION.lon, DCA_ST
 map.on("error", (e) => console.error("[map]", e.error?.message ?? e));
 
 map.on("load", () => {
-  if (!satellite) addAirportLayers(map);
+  if (toon) addToonLayers(map);
+  else if (!satellite) addAirportLayers(map);
   loadNetwork().catch((err) => console.error(err));
   pollMetro();
   setInterval(pollMetro, METRO_POLL_MS);

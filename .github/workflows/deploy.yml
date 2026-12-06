@@ -1,0 +1,39 @@
+name: Deploy
+
+# Every push to main builds the site and deploys it to Cloudflare Pages. Pull requests only build and type-check.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# One deploy at a time; a newer push cancels an older one that is still running.
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # `npm run build` type-checks the app and builds it; the functions have their own tsconfig.
+      - run: npm run build
+      - run: npx tsc -p functions/tsconfig.json
+
+      - name: Deploy to Cloudflare Pages
+        if: github.event_name == 'push'
+        run: npx wrangler pages deploy dist --project-name dca-replica --branch main --commit-dirty=true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

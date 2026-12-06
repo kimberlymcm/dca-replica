@@ -33,19 +33,23 @@ Overpass at runtime. Refresh them with `npm run fetch-airport` and `npm run fetc
 
 ## Deploy (Cloudflare Pages)
 
-Live at <https://dca-replica.pages.dev>. Deploys are manual for now (the commands below); connecting the GitHub repo in the
-Cloudflare dashboard would make every push deploy automatically.
+Live at <https://dca-replica.pages.dev>. Every push to `main` builds and deploys it through
+`.github/workflows/deploy.yml`; pull requests only build and type-check.
 
 The browser can't call adsb.lol or aviationweather.gov directly (no CORS headers), and the WMATA key must stay secret, so
 three small functions in `functions/api/` proxy those requests. Each allows one kind of request only and caches the answer
 at the edge. `npm run dev` does the same job with a Vite proxy.
 
+One-time setup, if you are recreating this elsewhere:
+
 ```sh
-npm run build
 npx wrangler login
-npx wrangler pages deploy dist --project-name dca-replica
+npx wrangler pages project create dca-replica --production-branch main
 npx wrangler pages secret put WMATA_KEY --project-name dca-replica
 ```
+
+then add two GitHub repository secrets, `CLOUDFLARE_API_TOKEN` (a token with *Account > Cloudflare Pages > Edit*) and
+`CLOUDFLARE_ACCOUNT_ID`. To deploy by hand instead: `npm run build && npx wrangler pages deploy dist --project-name dca-replica`.
 
 Test the production setup locally with `npx wrangler pages dev dist`; it reads the key from `.dev.vars` (copy the
 `WMATA_KEY` line from `.env`).

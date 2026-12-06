@@ -11,6 +11,17 @@ export interface Plane {
   /** Ground speed in knots. */
   gs: number;
   onGround: boolean;
+  /** Registration (tail number), e.g. N123AA. */
+  reg: string;
+  /** ICAO type code, e.g. A319. */
+  type: string;
+  /** Long type name, e.g. AIRBUS A-319. */
+  typeName: string;
+  operator: string;
+  /** Barometric altitude in feet, or null on the ground. */
+  altFt: number | null;
+  /** Climb (+) or descent (-) in feet per minute. */
+  vRate: number;
 }
 
 interface AdsbAircraft {
@@ -21,6 +32,11 @@ interface AdsbAircraft {
   track?: number;
   gs?: number;
   alt_baro?: number | "ground";
+  baro_rate?: number;
+  r?: string;
+  t?: string;
+  desc?: string;
+  ownOp?: string;
 }
 
 // adsb.fi open data API (via the /api/adsb proxy, see vite.config.ts): aircraft within RADIUS_NM of DCA.
@@ -40,5 +56,11 @@ export async function fetchPlanes(): Promise<Plane[]> {
       hasTrack: a.track !== undefined,
       gs: a.gs ?? 0,
       onGround: a.alt_baro === "ground",
+      reg: a.r ?? "",
+      type: a.t ?? "",
+      typeName: a.desc ?? "",
+      operator: a.ownOp ?? "",
+      altFt: typeof a.alt_baro === "number" ? a.alt_baro : null,
+      vRate: a.baro_rate ?? 0,
     }));
 }

@@ -7,6 +7,7 @@ import { addAirportLayers } from "./airport-layers";
 import { PALETTE, addToonLayers } from "./toon-style";
 import { aircraftSvg } from "./aircraft-art";
 import { advance, loadNetwork, pointAt, snapToNetwork, type Snap } from "./network";
+import { describeStatus, lookupRoute } from "./details";
 import { fetchPlanes, type Plane } from "./planes";
 import { describeWeather, fetchWeather } from "./weather";
 
@@ -63,6 +64,8 @@ map.on("load", sizePlanes);
 
 interface Tracked {
   marker: maplibregl.Marker;
+  /** The latest report for this aircraft, for the details panel. */
+  info: Plane;
   /** The plane image inside the marker; rotated by hand so the flight label beside it stays upright. */
   icon: HTMLElement;
   // Last reported fix and when it arrived.
@@ -164,16 +167,21 @@ function render(planes: Plane[]) {
       label.className = "plane-label";
       label.textContent = p.flight || p.hex.toUpperCase();
       el.append(icon, label);
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        select(p.hex);
+      });
       const marker = new maplibregl.Marker({ element: el })
         .setLngLat([anchor.lon, anchor.lat])
         .addTo(map);
-      tracked.set(p.hex, { marker, icon, ...p, rawLat: p.lat, rawLon: p.lon, headingKnown, snap, t: now, offLat: 0, offLon: 0 });
+      tracked.set(p.hex, { marker, icon, info: p, ...p, rawLat: p.lat, rawLon: p.lon, headingKnown, snap, t: now, offLat: 0, offLon: 0 });
       continue;
     }
     // Where the marker is drawn right now, so the glide starts from there.
     const shown = existing.marker.getLngLat();
     existing.lat = anchor.lat;
     existing.lon = anchor.lon;
+    existing.info = p;
     existing.track = heading ?? p.track;
     existing.rawLat = p.lat;
     existing.rawLon = p.lon;
@@ -195,7 +203,66 @@ function render(planes: Plane[]) {
     }
   }
   count.textContent = `· ${planes.length} aircraft`;
+  if (selected) {
+    if (tracked.has(selected)) renderDetail();
+    else select(null);
+  }
 }
+
+// --- Details panel -----------------------------------------------------------------------------------------------------
+
+const detail = document.getElementById("detail")!;
+const detailTitle = document.getElementById("detail-title")!;
+const detailBody = document.getElementById("detail-body")!;
+let selected: string | null = null;
+
+function distanceFromAirport(p: Plane): number {
+  return Math.hypot((p.lon - DCA.lon) * 111_320 * Math.cos((DCA.lat * Math.PI) / 180), (p.lat - DCA.lat) * 110_950);
+}
+
+type RouteInfo = Awaited<ReturnType<typeof lookupRoute>>;
+let selectedRoute: RouteInfo | undefined;
+
+function select(hex: string | null) {
+  if (selected) tracked.get(selected)?.marker.getElement().classList.remove("selected");
+  selected = hex && tracked.has(hex) ? hex : null;
+  selectedRoute = undefined;
+  detail.hidden = !selected;
+  if (!selected) return;
+  tracked.get(selected)!.marker.getElement().classList.add("selected");
+  renderDetail();
+  const chosen = selected;
+  lookupRoute(tracked.get(chosen)!.info.flight).then((route) => {
+    if (selected !== chosen) return;
+    selectedRoute = route;
+    renderDetail();
+  });
+}
+
+function renderDetail() {
+  const t = selected ? tracked.get(selected) : undefined;
+  if (!t) return;
+  const p = t.info;
+  detailTitle.textContent = [p.flight || p.hex.toUpperCase(), selectedRoute?.airline || p.operator].filter(Boolean).join(" · ");
+
+  const lines = [[p.typeName || p.type, p.reg].filter(Boolean).join(" · "), describeStatus(p, distanceFromAirport(p))];
+  if (selectedRoute) lines.push(`${selectedRoute.origin} → ${selectedRoute.destination}`);
+  detailBody.replaceChildren(
+    ...lines
+      .filter(Boolean)
+      .map((text) => Object.assign(document.createElement("div"), { className: "row", textContent: text })),
+  );
+  if (selectedRoute) {
+    detailBody.append(Object.assign(document.createElement("div"), { className: "note", textContent: "Route is looked up by flight number and can be out of date." }));
+  }
+}
+
+document.getElementById("detail-close")!.addEventListener("click", () => select(null));
+// MapLibre also reports a click on a plane as a map click, so only close when the click landed on bare map.
+map.on("click", (e) => {
+  if (!(e.originalEvent.target as HTMLElement).closest(".plane")) select(null);
+});
+window.addEventListener("keydown", (e) => e.key === "Escape" && select(null));
 
 function frame(now: number) {
   for (const p of tracked.values()) place(p, now);

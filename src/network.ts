@@ -14,6 +14,8 @@ const HEADING_WEIGHT_M = 0.3;
 
 export interface Line {
   kind: string;
+  /** Each point's original lon,lat as text: OSM ways that join share identical nodes, so equal keys mean a junction. */
+  keys: string[];
   /** For stands: which end (0 = start, 1 = end) points at the terminal, i.e. where an aircraft parks nose-in. */
   noseEnd?: 0 | 1;
   pts: [number, number][];
@@ -31,6 +33,11 @@ export interface Snap {
 }
 
 let lines: Line[] = [];
+/** Junction key -> every (line, point index) that passes through it. */
+let junctions = new Map<string, { line: Line; idx: number }[]>();
+
+/** Largest turn, in degrees, a taxiing aircraft will make when carrying on at a junction. */
+const MAX_TURN_DEG = 120;
 
 const toLocal = (lat: number, lon: number): [number, number] => [(lon - DCA.lon) * KX, (lat - DCA.lat) * KY];
 const toLatLon = (x: number, y: number): [number, number] => [DCA.lat + y / KY, DCA.lon + x / KX];
@@ -76,9 +83,19 @@ export async function loadNetwork(): Promise<void> {
         cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
       }
       const kind = f.properties.aeroway;
+      const keys = (f.geometry.coordinates as [number, number][]).map(([lon, lat]) => `${lon},${lat}`);
       const noseEnd = kind === "parking_position" ? (nearest(pts[pts.length - 1]) < nearest(pts[0]) ? 1 : 0) : undefined;
-      return { kind, noseEnd, pts, cum, length: cum[cum.length - 1] };
+      return { kind, keys, noseEnd, pts, cum, length: cum[cum.length - 1] };
     });
+
+  junctions = new Map();
+  for (const line of lines) {
+    line.keys.forEach((key, idx) => {
+      const at = junctions.get(key);
+      if (at) at.push({ line, idx });
+      else junctions.set(key, [{ line, idx }]);
+    });
+  }
 }
 
 /** Snap a ground position to the nearest surface, preferring lines that run the way the aircraft is heading. */
@@ -128,4 +145,47 @@ export function pointAt(line: Line, s: number, dir: 1 | -1): { lat: number; lon:
   const [lat, lon] = toLatLon(ax + t * (bx - ax), ay + t * (by - ay));
   const bearing = ((Math.atan2(bx - ax, by - ay) * 180) / Math.PI + (dir === 1 ? 0 : 180) + 360) % 360;
   return { lat, lon, bearing };
+}
+
+const bearingBetween = (a: [number, number], b: [number, number]) =>
+  ((Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI + 360) % 360;
+
+/** Which connecting line an aircraft carries on to when it runs off the end of `from`, keeping its heading best. */
+function continueAt(from: Snap): Snap | null {
+  const { line, dir } = from;
+  const last = line.pts.length - 1;
+  const idx = dir === 1 ? last : 0;
+  const heading = bearingBetween(line.pts[dir === 1 ? last - 1 : 1], line.pts[idx]);
+
+  let best: Snap | null = null;
+  let bestTurn = MAX_TURN_DEG;
+  for (const c of junctions.get(line.keys[idx]) ?? []) {
+    if (c.line === line) continue;
+    for (const d of [1, -1] as const) {
+      const next = c.idx + d;
+      if (next < 0 || next >= c.line.pts.length) continue;
+      const turn = angleDiff(heading, bearingBetween(c.line.pts[c.idx], c.line.pts[next]));
+      if (turn < bestTurn) {
+        bestTurn = turn;
+        best = { line: c.line, s: c.line.cum[c.idx], dir: d };
+      }
+    }
+  }
+  return best;
+}
+
+/** Move an aircraft `metres` along the network, carrying on through junctions; stops at a dead end. */
+export function advance(from: Snap, metres: number): Snap {
+  let at = from;
+  let left = metres;
+  for (let hops = 0; hops < 50; hops++) {
+    const room = at.dir === 1 ? at.line.length - at.s : at.s;
+    if (left <= room) return { line: at.line, s: at.s + at.dir * left, dir: at.dir };
+    left -= room;
+    const edge: Snap = { line: at.line, s: at.dir === 1 ? at.line.length : 0, dir: at.dir };
+    const next = continueAt(edge);
+    if (!next) return edge;
+    at = next;
+  }
+  return at;
 }

@@ -4,7 +4,7 @@ import "./style.css";
 import { DCA, METRO_POLL_MS, PLANE_MIN_PX, PLANE_SIZE_M, POLL_MS, WEATHER_POLL_MS } from "./airport";
 import { DCA_STATION, LINE_NAME, fetchArrivals } from "./metro";
 import { addAirportLayers } from "./airport-layers";
-import { loadNetwork, pointAt, snapToNetwork, type Snap } from "./network";
+import { advance, loadNetwork, pointAt, snapToNetwork, type Snap } from "./network";
 import { fetchPlanes, type Plane } from "./planes";
 import { describeWeather, fetchWeather } from "./weather";
 
@@ -75,8 +75,8 @@ function predict(p: Tracked, now: number): [number, number, number] {
   const dt = now - p.t;
   if (p.snap) {
     const moving = p.gs >= MOVING_KT;
-    const s = p.snap.s + (moving ? p.snap.dir * p.gs * KT_TO_MPS * (dt / 1000) : 0);
-    const at = pointAt(p.snap.line, s, p.snap.dir);
+    const to = moving ? advance(p.snap, p.gs * KT_TO_MPS * (dt / 1000)) : p.snap;
+    const at = pointAt(to.line, to.s, to.dir);
     return [at.lat, at.lon, moving || !p.hasTrack ? at.bearing : p.track];
   }
   const nm = (p.gs * dt) / 3_600_000;

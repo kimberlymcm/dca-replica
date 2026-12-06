@@ -7,7 +7,11 @@ export async function proxy(url: string, cacheSeconds: number, headers: Record<s
     headers: { "User-Agent": "dca-replica (github.com/kimberlymcm/dca-replica)", ...headers },
     cf: { cacheTtl: cacheSeconds, cacheEverything: true },
   });
-  if (!upstream.ok) return new Response(`upstream ${upstream.status}`, { status: 502 });
+  if (!upstream.ok) {
+    // Say what the upstream returned, so a failure can be told apart from our own bugs.
+    const detail = (await upstream.text()).replace(/\s+/g, " ").slice(0, 200);
+    return new Response(`upstream ${upstream.status}: ${detail}`, { status: 502 });
+  }
   return new Response(upstream.body, {
     headers: {
       "Content-Type": upstream.headers.get("Content-Type") ?? "application/json",

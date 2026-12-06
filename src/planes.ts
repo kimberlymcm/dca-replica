@@ -39,13 +39,14 @@ interface AdsbAircraft {
   ownOp?: string;
 }
 
-// adsb.fi open data API (via the /api/adsb proxy, see vite.config.ts): aircraft within RADIUS_NM of DCA.
+// adsb.lol (via the /api/adsb proxy, see vite.config.ts): aircraft within RADIUS_NM of DCA.
 export async function fetchPlanes(): Promise<Plane[]> {
   const url = `/api/adsb/v2/lat/${DCA.lat}/lon/${DCA.lon}/dist/${RADIUS_NM}`;
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`adsb.fi ${res.status}`);
-  const data = (await res.json()) as { aircraft?: AdsbAircraft[] };
-  return (data.aircraft ?? [])
+  if (!res.ok) throw new Error(`adsb ${res.status}`);
+  const data = (await res.json()) as { ac?: AdsbAircraft[]; aircraft?: AdsbAircraft[] };
+  // adsb.lol lists them under `ac`; adsb.fi used `aircraft`.
+  return (data.ac ?? data.aircraft ?? [])
     .filter((a) => a.lat !== undefined && a.lon !== undefined)
     .map((a) => ({
       hex: a.hex,

@@ -1,12 +1,13 @@
 import { defineConfig, loadEnv } from "vite";
 
-// adsb.fi and aviationweather.gov send no CORS headers, so the browser can't call them directly.
+// adsb.lol and aviationweather.gov send no CORS headers, so the browser can't call them directly.
 // Dev and preview proxy these paths; production needs an equivalent serverless proxy.
 const adsb = {
+  // Same request shape as the Cloudflare function: /api/adsb/v2/lat/<lat>/lon/<lon>/dist/<nm> -> adsb.lol's point query.
   "/api/adsb": {
-    target: "https://opendata.adsb.fi",
+    target: "https://api.adsb.lol",
     changeOrigin: true,
-    rewrite: (path: string) => path.replace(/^\/api\/adsb/, "/api"),
+    rewrite: (path: string) => path.replace(/^\/api\/adsb\/v2\/lat\/([^/]+)\/lon\/([^/]+)\/dist\/([^/?]+)/, "/v2/point/$1/$2/$3"),
   },
   "/api/wx": {
     target: "https://aviationweather.gov",

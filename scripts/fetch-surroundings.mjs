@@ -3,13 +3,17 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 
-const BBOX = "38.826,-77.070,38.876,-77.015"; // south, west, north, east
+// Two areas (south, west, north, east). Land, water and main roads cover the wide one, so the cloud around the airport can
+// sit far out without the edge of the data showing. The small one adds the detail that makes the file heavy: buildings,
+// side streets and service roads.
+const WIDE = "38.810,-77.085,38.890,-76.995";
+const BBOX = "38.826,-77.070,38.876,-77.015";
 // One Overpass request per kind of feature: a single request for the whole area is too heavy for the public servers.
 const PARTS = [
-  `way["natural"~"^(water|wetland|wood|scrub|grassland|beach)$"](${BBOX});relation["natural"~"^(water|wetland|wood|scrub|grassland)$"](${BBOX});way["waterway"="riverbank"](${BBOX});relation["waterway"="riverbank"](${BBOX});`,
-  `way["landuse"~"^(grass|meadow|forest|recreation_ground|cemetery|residential|commercial|industrial|retail|railway)$"](${BBOX});way["leisure"~"^(park|golf_course|pitch|garden|marina)$"](${BBOX});`,
-  `way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|residential|unclassified)$"](${BBOX});`,
-  `way["highway"="service"](${BBOX});way["railway"~"^(rail|subway|light_rail)$"](${BBOX});`,
+  `way["natural"~"^(water|wetland|wood|scrub|grassland|beach)$"](${WIDE});relation["natural"~"^(water|wetland|wood|scrub|grassland)$"](${WIDE});way["waterway"="riverbank"](${WIDE});relation["waterway"="riverbank"](${WIDE});`,
+  `way["landuse"~"^(grass|meadow|forest|recreation_ground|cemetery|residential|commercial|industrial|retail|railway)$"](${WIDE});way["leisure"~"^(park|golf_course|pitch|garden|marina)$"](${WIDE});`,
+  `way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link)$"](${WIDE});way["railway"~"^(rail|subway|light_rail)$"](${WIDE});`,
+  `way["highway"~"^(residential|unclassified|service)$"](${BBOX});`,
   `way["aeroway"="aerodrome"](${BBOX});relation["aeroway"="aerodrome"](${BBOX});`,
   `way["building"](${BBOX});`,
 ];

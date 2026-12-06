@@ -5,10 +5,10 @@ import type { Map } from "maplibre-gl";
 
 const FOG_CENTRE = { lat: 38.8505, lon: -77.0395 };
 /** Half-width and half-height of the clear area, in metres. */
-const CLEAR_RX_M = 1150;
-const CLEAR_RY_M = 2150;
+const CLEAR_RX_M = 1900;
+const CLEAR_RY_M = 3300;
 /** Where the cloud is fully opaque, as a multiple of the clear size. */
-const FADE_TO = 1.4;
+const FADE_TO = 1.5;
 
 export function addFog(map: Map) {
   const fog = document.getElementById("fog")!;

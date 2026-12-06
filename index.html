@@ -8,7 +8,18 @@
   </head>
   <body>
     <div id="map"></div>
-    <div id="hud">Tiny DCA <span id="count"></span></div>
+    <div id="hud">
+      <div class="title">Tiny DCA <span id="count"></span></div>
+      <div id="wx"></div>
+      <div class="sub">Metro trains at the airport</div>
+      <div id="metro"></div>
+    </div>
+    <div id="credits">
+      Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> ·
+      Aircraft <a href="https://adsb.fi">adsb.fi</a> ·
+      Weather <a href="https://aviationweather.gov">aviationweather.gov</a> ·
+      Metro <a href="https://developer.wmata.com">WMATA</a>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

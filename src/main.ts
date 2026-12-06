@@ -1,8 +1,10 @@
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
-import { DCA, POLL_MS } from "./airport";
+import { DCA, METRO_POLL_MS, POLL_MS, WEATHER_POLL_MS } from "./airport";
+import { DCA_STATION, LINE_NAME, fetchArrivals } from "./metro";
 import { fetchPlanes, type Plane } from "./planes";
+import { describeWeather, fetchWeather } from "./weather";
 
 const map = new maplibregl.Map({
   container: "map",
@@ -107,7 +109,56 @@ async function poll() {
   }
 }
 
+const wx = document.getElementById("wx")!;
+
+async function pollWeather() {
+  try {
+    const w = await fetchWeather();
+    const t = describeWeather(w);
+    wx.innerHTML =
+      `${t.headline}<br>${t.wind}<br>${t.sky}<br>` +
+      `<span class="cat cat-${t.category}">${t.categoryLabel}</span>`;
+    wx.title = w.raw;
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+const metro = document.getElementById("metro")!;
+
+function minutes(min: string): string {
+  if (min === "ARR") return "arriving";
+  if (min === "BRD") return "boarding";
+  return min === "1" ? "1 min" : `${min} min`;
+}
+
+async function pollMetro() {
+  try {
+    const arrivals = (await fetchArrivals()).slice(0, 4);
+    metro.innerHTML = arrivals.length
+      ? arrivals
+          .map(
+            (a) =>
+              `<div class="row"><span class="dot dot-${a.line}"></span>${LINE_NAME[a.line]} to ${a.destination}` +
+              `<span class="min">${minutes(a.min)}</span></div>`,
+          )
+          .join("")
+      : "No trains listed right now";
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+const stationEl = document.createElement("div");
+stationEl.className = "station";
+stationEl.title = "Reagan National Airport Metro station";
+new maplibregl.Marker({ element: stationEl }).setLngLat([DCA_STATION.lon, DCA_STATION.lat]).addTo(map);
+
 map.on("load", () => {
+  pollMetro();
+  setInterval(pollMetro, METRO_POLL_MS);
+  pollWeather();
+  setInterval(pollWeather, WEATHER_POLL_MS);
   poll();
   setInterval(poll, POLL_MS);
   requestAnimationFrame(frame);

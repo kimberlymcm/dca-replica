@@ -7,3 +7,27 @@ html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, sans-serif; colo
 }
 .plane { width: 14px; height: 14px; color: #c0392b; }
 .plane svg { width: 100%; height: 100%; fill: currentColor; }
+#hud .title { font-weight: 600; }
+#wx { margin-top: 4px; color: #3b4a57; }
+.cat { font-weight: 600; }
+.cat-VFR { color: #1e8e3e; }
+.cat-MVFR { color: #1a73e8; }
+.cat-IFR { color: #d93025; }
+.cat-LIFR { color: #b0289e; }
+#credits {
+  position: fixed; bottom: max(8px, env(safe-area-inset-bottom)); right: max(8px, env(safe-area-inset-right));
+  padding: 2px 8px; font-size: 11px; background: rgb(255 255 255 / 0.85); border-radius: 6px;
+}
+#credits a { color: inherit; }
+#hud .sub { margin-top: 8px; font-weight: 600; }
+#metro { margin-top: 2px; color: #3b4a57; }
+#metro .row { display: flex; gap: 6px; align-items: center; }
+#metro .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+#metro .min { margin-left: auto; font-variant-numeric: tabular-nums; }
+.dot-BL { background: #0076bf; }
+.dot-YL { background: #ffd200; }
+.dot-OR { background: #ed8b00; }
+.dot-SV { background: #a2a4a1; }
+.dot-GR { background: #00b140; }
+.dot-RD { background: #bf0d3e; }
+.station { width: 14px; height: 14px; border-radius: 50%; background: #0076bf; border: 3px solid #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.3); }

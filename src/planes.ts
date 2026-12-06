@@ -1,0 +1,41 @@
+import { DCA, RADIUS_NM } from "./airport";
+
+export interface Plane {
+  hex: string;
+  flight: string;
+  lat: number;
+  lon: number;
+  track: number;
+  /** Ground speed in knots. */
+  gs: number;
+  onGround: boolean;
+}
+
+interface AdsbAircraft {
+  hex: string;
+  flight?: string;
+  lat?: number;
+  lon?: number;
+  track?: number;
+  gs?: number;
+  alt_baro?: number | "ground";
+}
+
+// adsb.fi open data API (via the /api/adsb proxy, see vite.config.ts): aircraft within RADIUS_NM of DCA.
+export async function fetchPlanes(): Promise<Plane[]> {
+  const url = `/api/adsb/v2/lat/${DCA.lat}/lon/${DCA.lon}/dist/${RADIUS_NM}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`adsb.fi ${res.status}`);
+  const data = (await res.json()) as { aircraft?: AdsbAircraft[] };
+  return (data.aircraft ?? [])
+    .filter((a) => a.lat !== undefined && a.lon !== undefined)
+    .map((a) => ({
+      hex: a.hex,
+      flight: (a.flight ?? "").trim(),
+      lat: a.lat!,
+      lon: a.lon!,
+      track: a.track ?? 0,
+      gs: a.gs ?? 0,
+      onGround: a.alt_baro === "ground",
+    }));
+}

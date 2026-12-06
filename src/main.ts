@@ -93,6 +93,10 @@ interface Tracked {
   // Gap between where the marker was drawn and the new fix; decays to zero so updates glide instead of snapping.
   offLat: number;
   offLon: number;
+  /** How long the current glide takes: longer when the aircraft has just taken off or touched down. */
+  glideMs: number;
+  /** How far off the ground, as a fraction of the plane's size (0 on the ground); sets shadow offset and scale. */
+  lift: number;
 }
 
 // ?debug=1 draws each aircraft's raw reported position as a blue dot, to compare against where it is drawn.
@@ -111,7 +115,12 @@ function showRaw(p: Plane) {
   dot.setLngLat([p.lon, p.lat]);
 }
 
-const GLIDE_MS = 1000;
+const GLIDE_MS = 1200;
+/** A longer glide when an aircraft changes between flying and the ground, so it does not hop onto the runway. */
+const TRANSITION_GLIDE_MS = 3000;
+/** Lift is a fraction of the plane's own size, so it looks right at any zoom: full lift at this altitude. */
+const FULL_LIFT_FT = 4000;
+const MAX_LIFT = 0.7;
 const NM_PER_DEG_LAT = 60;
 const KT_TO_MPS = 0.514444;
 /** Least movement between fixes, in metres, that is trusted to give a heading. */
@@ -140,12 +149,15 @@ function predict(p: Tracked, now: number): [number, number, number] {
 
 function place(p: Tracked, now: number) {
   const [lat, lon, rotation] = predict(p, now);
-  const k = Math.max(0, 1 - (now - p.t) / GLIDE_MS);
+  const k = Math.max(0, 1 - (now - p.t) / p.glideMs);
   const at: [number, number] = [lon + p.offLon * k, lat + p.offLat * k];
   p.marker.setLngLat(at);
   p.tag.setLngLat(at);
-  p.icon.style.transform = `rotate(${rotation.toFixed(1)}deg)`;
+  // Aircraft in the air are drawn slightly larger, with their shadow set off from them, which eases back to nothing as they land.
+  p.icon.style.transform = `rotate(${rotation.toFixed(1)}deg) scale(${(1 + p.lift * 0.3).toFixed(3)})`;
 }
+
+const liftFor = (p: Plane) => (p.onGround ? 0 : Math.min(MAX_LIFT, ((p.altFt ?? 0) / FULL_LIFT_FT) * MAX_LIFT));
 
 function render(planes: Plane[]) {
   const now = performance.now();
@@ -188,7 +200,9 @@ function render(planes: Plane[]) {
       tagEl.className = "plane-tag";
       tagEl.append(label);
       const tag = new maplibregl.Marker({ element: tagEl }).setLngLat([anchor.lon, anchor.lat]).addTo(map);
-      tracked.set(p.hex, { marker, tag, icon, info: p, ...p, rawLat: p.lat, rawLon: p.lon, headingKnown, snap, t: now, offLat: 0, offLon: 0 });
+      const lift = liftFor(p);
+      icon.style.setProperty("--lift", lift.toFixed(3));
+      tracked.set(p.hex, { marker, tag, icon, info: p, ...p, rawLat: p.lat, rawLon: p.lon, headingKnown, snap, t: now, offLat: 0, offLon: 0, glideMs: GLIDE_MS, lift });
       continue;
     }
     // Where the marker is drawn right now, so the glide starts from there.
@@ -202,7 +216,10 @@ function render(planes: Plane[]) {
     existing.headingKnown = headingKnown;
     existing.hasTrack = p.hasTrack;
     existing.gs = p.gs;
+    existing.glideMs = existing.onGround !== p.onGround ? TRANSITION_GLIDE_MS : GLIDE_MS;
     existing.onGround = p.onGround;
+    existing.lift = liftFor(p);
+    existing.icon.style.setProperty("--lift", existing.lift.toFixed(3));
     existing.snap = snap;
     existing.t = now;
     existing.offLat = shown.lat - anchor.lat;

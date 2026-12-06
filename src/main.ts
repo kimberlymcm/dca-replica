@@ -126,6 +126,8 @@ function showRaw(p: Plane) {
   dot.setLngLat([p.lon, p.lat]);
 }
 
+/** The aircraft data counts as delayed once it is older than this. */
+const STALE_FEED_MS = 30_000;
 const GLIDE_MS = 1200;
 /** A longer glide when an aircraft changes between flying and the ground, so it does not hop onto the runway. */
 const TRANSITION_GLIDE_MS = 3000;
@@ -192,8 +194,9 @@ function place(p: Tracked, now: number) {
 const altitudeM = (p: Plane) => (p.onGround ? 0 : (p.altFt ?? 0) * FT_TO_M);
 const climbMps = (p: Plane) => (p.onGround ? 0 : (p.vRate * FT_TO_M) / 60);
 
-function render(planes: Plane[]) {
-  const now = performance.now();
+function render(planes: Plane[], ageMs: number) {
+  // The moment these positions were true, which is earlier than now if the proxy served a cached answer.
+  const now = performance.now() - ageMs;
   const seen = new Set<string>();
   for (const p of planes) {
     seen.add(p.hex);
@@ -243,7 +246,7 @@ function render(planes: Plane[]) {
       tracked.set(p.hex, {
         marker, tag, icon, shadow, shadowIcon, info: p, ...p,
         rawLat: p.lat, rawLon: p.lon, headingKnown, snap, t: now, offLat: 0, offLon: 0, glideMs: GLIDE_MS,
-        altM: altitudeM(p), climbMps: climbMps(p), shownAltM: altitudeM(p), lastDrawn: now,
+        altM: altitudeM(p), climbMps: climbMps(p), shownAltM: altitudeM(p), lastDrawn: performance.now(),
       });
       continue;
     }
@@ -276,7 +279,7 @@ function render(planes: Plane[]) {
       tracked.delete(hex);
     }
   }
-  count.textContent = `· ${planes.length} aircraft`;
+  count.textContent = `· ${planes.length} aircraft${ageMs > STALE_FEED_MS ? " (feed delayed)" : ""}`;
   if (selected) {
     if (tracked.has(selected)) renderDetail();
     else select(null);
@@ -345,9 +348,12 @@ function frame(now: number) {
 
 async function poll() {
   try {
-    render(await fetchPlanes());
+    const feed = await fetchPlanes();
+    render(feed.planes, feed.ageMs);
   } catch (err) {
     console.error(err);
+    // Keep the planes where they are, flying on from their last known course, and say the feed is down.
+    count.textContent = "· aircraft feed unavailable, retrying";
   }
 }
 

@@ -40,13 +40,19 @@ interface AdsbAircraft {
 }
 
 // adsb.lol (via the /api/adsb proxy, see vite.config.ts): aircraft within RADIUS_NM of DCA.
-export async function fetchPlanes(): Promise<Plane[]> {
+export interface Feed {
+  planes: Plane[];
+  /** How old the data already was when it arrived: the proxy can serve a cached answer when the upstream is refusing requests. */
+  ageMs: number;
+}
+
+export async function fetchPlanes(): Promise<Feed> {
   const url = `/api/adsb/v2/lat/${DCA.lat}/lon/${DCA.lon}/dist/${RADIUS_NM}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`adsb ${res.status}`);
   const data = (await res.json()) as { ac?: AdsbAircraft[]; aircraft?: AdsbAircraft[] };
   // adsb.lol lists them under `ac`; adsb.fi used `aircraft`.
-  return (data.ac ?? data.aircraft ?? [])
+  const planes = (data.ac ?? data.aircraft ?? [])
     .filter((a) => a.lat !== undefined && a.lon !== undefined)
     .map((a) => ({
       hex: a.hex,
@@ -64,4 +70,5 @@ export async function fetchPlanes(): Promise<Plane[]> {
       altFt: typeof a.alt_baro === "number" ? a.alt_baro : null,
       vRate: a.baro_rate ?? 0,
     }));
+  return { planes, ageMs: Number(res.headers.get("X-Data-Age") ?? 0) * 1000 };
 }

@@ -6,12 +6,15 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "fetch-airport": "node scripts/fetch-airport.mjs",
+    "screenshot": "node scripts/screenshot.mjs"
   },
   "dependencies": {
     "maplibre-gl": "^5.24.1"
   },
   "devDependencies": {
+    "playwright": "^1.65.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
   }

@@ -3,6 +3,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
 import { DCA, METRO_POLL_MS, POLL_MS, WEATHER_POLL_MS } from "./airport";
 import { DCA_STATION, LINE_NAME, fetchArrivals } from "./metro";
+import { addAirportLayers } from "./airport-layers";
 import { fetchPlanes, type Plane } from "./planes";
 import { describeWeather, fetchWeather } from "./weather";
 
@@ -154,7 +155,10 @@ stationEl.className = "station";
 stationEl.title = "Reagan National Airport Metro station";
 new maplibregl.Marker({ element: stationEl }).setLngLat([DCA_STATION.lon, DCA_STATION.lat]).addTo(map);
 
+map.on("error", (e) => console.error("[map]", e.error?.message ?? e));
+
 map.on("load", () => {
+  addAirportLayers(map);
   pollMetro();
   setInterval(pollMetro, METRO_POLL_MS);
   pollWeather();

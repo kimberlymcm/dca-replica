@@ -14,7 +14,8 @@ html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, sans-serif; colo
 .plane-label {
   display: none;
   position: absolute; left: 0; top: 0;
-  transform: translate(-50%, calc(-0.5 * var(--plane-size, 14px) - 13px - var(--lift, 0px)));
+  transform: translate(calc(-50% + var(--lx, 0px)), calc(-0.5 * var(--plane-size, 14px) - 13px - var(--lift, 0px) + var(--ly, 0px)));
+  transition: opacity 0.15s;
   font: 600 11px/1.1 system-ui, sans-serif; letter-spacing: 0.02em; white-space: nowrap; color: #1d2733;
   text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 2px #fff;
 }
@@ -44,6 +45,7 @@ html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, sans-serif; colo
 .station { width: 14px; height: 14px; border-radius: 50%; background: #0076bf; border: 3px solid #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.3); }
 .raw-dot { width: 7px; height: 7px; border-radius: 50%; background: #1a73e8; border: 1px solid #fff; }
 #map.labels-on .plane-label { display: block; }
+#map .plane-label.label-hidden { opacity: 0; }
 #detail {
   position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: max(40px, env(safe-area-inset-bottom));
   width: 270px; padding: 10px 12px; background: #fff; border-radius: 8px;

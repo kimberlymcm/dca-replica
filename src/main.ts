@@ -5,6 +5,7 @@ import { DCA, METRO_POLL_MS, LABEL_MIN_ZOOM, PLANE_MIN_PX, PLANE_SIZE_M, POLL_MS
 import { DCA_STATION, LINE_NAME, fetchArrivals } from "./metro";
 import { addAirportLayers } from "./airport-layers";
 import { addFog } from "./fog";
+import { layoutLabels, type LabelInput } from "./labels";
 import { skyFilter, sunElevation } from "./sky";
 import { PALETTE, addToonLayers } from "./toon-style";
 import { aircraftSvg } from "./aircraft-art";
@@ -108,6 +109,13 @@ interface Tracked {
   /** Altitude as drawn, eased towards where the climb rate says it should be. */
   shownAltM: number;
   lastDrawn: number;
+  /** The flight-number label, its size once measured, and which spot around the plane it currently takes (-1: hidden). */
+  label: HTMLElement;
+  labelW: number;
+  labelH: number;
+  labelSlot: number;
+  /** How far the plane body is drawn above its ground position on screen (px). */
+  liftPx: number;
 }
 
 // ?debug=1 draws each aircraft's raw reported position as a blue dot, to compare against where it is drawn.
@@ -188,7 +196,8 @@ function place(p: Tracked, now: number) {
   p.shadow.style.opacity = Math.max(0, 1 - p.shownAltM / SHADOW_FADE_M).toFixed(2);
   p.shadowIcon.style.transform = `rotate(${rotation.toFixed(1)}deg)`;
   // The flight label rides above the plane.
-  p.tag.getElement().style.setProperty("--lift", `${(upPx * Math.sin((map.getPitch() * Math.PI) / 180)).toFixed(1)}px`);
+  p.liftPx = upPx * Math.sin((map.getPitch() * Math.PI) / 180);
+  p.tag.getElement().style.setProperty("--lift", `${p.liftPx.toFixed(1)}px`);
 }
 
 const altitudeM = (p: Plane) => (p.onGround ? 0 : (p.altFt ?? 0) * FT_TO_M);
@@ -231,6 +240,7 @@ function render(planes: Plane[], ageMs: number) {
       shadowIcon.className = "plane-shadow-icon";
       shadowIcon.innerHTML = aircraftSvg(p.flight);
       shadow.append(shadowIcon);
+      el.title = p.flight || p.hex.toUpperCase();
       el.append(shadow, icon);
       // The plane lies flat on the map when tilted; its label does not.
       const marker = new maplibregl.Marker({ element: el, pitchAlignment: "map", rotationAlignment: "map" })
@@ -247,6 +257,7 @@ function render(planes: Plane[], ageMs: number) {
         marker, tag, icon, shadow, shadowIcon, info: p, ...p,
         rawLat: p.lat, rawLon: p.lon, headingKnown, snap, t: now, offLat: 0, offLon: 0, glideMs: GLIDE_MS,
         altM: altitudeM(p), climbMps: climbMps(p), shownAltM: altitudeM(p), lastDrawn: performance.now(),
+        label, labelW: 0, labelH: 0, labelSlot: 0, liftPx: 0,
       });
       continue;
     }
@@ -341,8 +352,33 @@ map.on("click", (e) => {
 });
 window.addEventListener("keydown", (e) => e.key === "Escape" && select(null));
 
+// Place the flight labels so they do not cover each other (see labels.ts).
+function arrangeLabels() {
+  if (!map.getContainer().classList.contains("labels-on")) return;
+  const items: LabelInput[] = [];
+  for (const [hex, p] of tracked) {
+    if (!p.labelW) {
+      p.labelW = p.label.offsetWidth;
+      p.labelH = p.label.offsetHeight;
+      if (!p.labelW) continue;
+    }
+    const { x, y } = map.project(p.marker.getLngLat());
+    const rank = hex === selected ? 0 : !p.onGround ? 1 : p.gs >= MOVING_KT ? 2 : 3;
+    items.push({ id: hex, x, y, liftPx: p.liftPx, w: p.labelW, h: p.labelH, rank, previous: p.labelSlot });
+  }
+  for (const [hex, spot] of layoutLabels(items, planePx)) {
+    const p = tracked.get(hex)!;
+    if (spot.slot === p.labelSlot) continue;
+    p.labelSlot = spot.slot;
+    p.label.style.setProperty("--lx", `${spot.dx.toFixed(1)}px`);
+    p.label.style.setProperty("--ly", `${spot.dy.toFixed(1)}px`);
+    p.label.classList.toggle("label-hidden", spot.slot < 0);
+  }
+}
+
 function frame(now: number) {
   for (const p of tracked.values()) place(p, now);
+  arrangeLabels();
   requestAnimationFrame(frame);
 }
 

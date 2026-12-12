@@ -9,6 +9,7 @@ import { layoutLabels, type LabelInput } from "./labels";
 import { skyFilter, sunElevation } from "./sky";
 import { PALETTE, addToonLayers } from "./toon-style";
 import { aircraftSvg } from "./aircraft-art";
+import { brandFor } from "./airlines";
 import { advance, loadNetwork, pointAt, snapToNetwork, type Snap } from "./network";
 import { describeStatus, lookupRoute } from "./details";
 import { fetchPlanes, type Plane } from "./planes";
@@ -331,9 +332,16 @@ function renderDetail() {
   const t = selected ? tracked.get(selected) : undefined;
   if (!t) return;
   const p = t.info;
-  detailTitle.textContent = [p.flight || p.hex.toUpperCase(), selectedRoute?.airline || p.operator].filter(Boolean).join(" · ");
+  // A regional carrier that flies for one airline is shown under that brand, with the actual operator named below.
+  const operator = selectedRoute?.airline || p.operator;
+  const brand = brandFor(p.flight);
+  detailTitle.textContent = [p.flight || p.hex.toUpperCase(), brand ?? operator].filter(Boolean).join(" · ");
 
-  const lines = [[p.typeName || p.type, p.reg].filter(Boolean).join(" · "), describeStatus(p, distanceFromAirport(p))];
+  const lines = [
+    [p.typeName || p.type, p.reg].filter(Boolean).join(" · "),
+    brand && operator ? `Operated by ${operator}` : "",
+    describeStatus(p, distanceFromAirport(p)),
+  ];
   if (selectedRoute) lines.push(`${selectedRoute.origin} → ${selectedRoute.destination}`);
   detailBody.replaceChildren(
     ...lines

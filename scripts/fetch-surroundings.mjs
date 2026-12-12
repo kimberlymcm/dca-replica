@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 // Two areas (south, west, north, east). Land, water and main roads cover the wide one, so the cloud around the airport can
 // sit far out without the edge of the data showing. The small one adds the detail that makes the file heavy: buildings,
 // side streets and service roads.
-const WIDE = "38.810,-77.085,38.890,-76.995";
+const WIDE = "38.795,-77.105,38.905,-76.975";
 const BBOX = "38.826,-77.070,38.876,-77.015";
 // One Overpass request per kind of feature: a single request for the whole area is too heavy for the public servers.
 const PARTS = [

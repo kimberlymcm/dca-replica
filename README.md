@@ -22,8 +22,8 @@ npm run dev
 A free WMATA key is available at <https://developer.wmata.com>. Without one, everything works except the Metro panel.
 
 Handy URL options in development: `?lat=&lon=&zoom=&pitch=` (start somewhere else), `?time=22:30` (preview a time of day),
-`?debug=1` (show raw reported aircraft positions).
-`/model.html` (dev server only) shows the aircraft models side by side, `?style=satellite` or `?style=map` (other bases).
+`?debug=1` (show raw reported aircraft positions), `?style=satellite` or `?style=map` (other bases). The dev server
+also serves `/model.html`, which shows the aircraft models side by side.
 
 ## Data
 

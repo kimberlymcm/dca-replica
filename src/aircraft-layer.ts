@@ -1,0 +1,142 @@
+import * as THREE from "three";
+import maplibregl, { type CustomLayerInterface, type Map } from "maplibre-gl";
+import { buildAircraft, buildShadow } from "./aircraft-model";
+import type { Livery } from "./airlines";
+
+// Draws the aircraft as 3D models inside the map, using three.js through MapLibre's custom-layer hook. The planes share the
+// map's depth buffer, so a terminal building can hide a plane behind it.
+//
+// Positions are kept in metres relative to a point on the airport rather than in the map's own units (which are fractions of
+// the world): the GPU works in 32-bit floats, and world fractions are too coarse to place a plane to the metre.
+
+const ORIGIN = { lng: -77.0395, lat: 38.8505 };
+THREE.ColorManagement.enabled = false;
+
+/** Where a plane is, and which way it points. */
+export interface AircraftState {
+  lng: number;
+  lat: number;
+  /** Height above the ground (m). */
+  altM: number;
+  /** Compass heading of the nose, in degrees. */
+  heading: number;
+  /** Nose-up angle in degrees. */
+  pitch: number;
+  /** Size multiplier, so planes stay visible when the map is zoomed out. */
+  scale: number;
+}
+
+interface Entry {
+  body: THREE.Mesh;
+  shadow: THREE.Mesh;
+  /** Position in the local frame (m) and its last position on screen (px). */
+  local: THREE.Vector3;
+  screen: { x: number; y: number } | null;
+}
+
+export class AircraftLayer implements CustomLayerInterface {
+  readonly id = "aircraft";
+  readonly type = "custom" as const;
+  readonly renderingMode = "3d" as const;
+
+  /** Called after every draw, once each plane's screen position is up to date. */
+  onDraw: (() => void) | null = null;
+
+  private map!: Map;
+  private renderer!: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.Camera();
+  private readonly entries = new globalThis.Map<string, Entry>();
+  private readonly geometries = new globalThis.Map<string, THREE.BufferGeometry>();
+  private readonly bodyMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  private shadowGeometry: THREE.BufferGeometry | null = null;
+  private readonly origin = maplibregl.MercatorCoordinate.fromLngLat([ORIGIN.lng, ORIGIN.lat], 0);
+  private readonly unit = this.origin.meterInMercatorCoordinateUnits();
+
+  constructor() {
+    // Recent three.js versions scale light intensity by 1/pi, hence the larger numbers.
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb9a98c, 1.55));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.5);
+    sun.position.set(-0.45, -0.55, 0.75); // from the south-west and above, in the local frame (x east, y north, z up)
+    this.scene.add(sun);
+  }
+
+  onAdd(map: Map, gl: WebGLRenderingContext | WebGL2RenderingContext) {
+    this.map = map;
+    this.renderer = new THREE.WebGLRenderer({ canvas: map.getCanvas(), context: gl, antialias: true });
+    this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    this.renderer.autoClear = false; // the map has already drawn
+  }
+
+  render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: { defaultProjectionData: { mainMatrix: ArrayLike<number> } }) {
+    // World -> clip (the map's own `mainMatrix`, which takes the 0..1 world coordinates), after local metres -> world (move to the
+    // origin, scale by the metre size; y flips because the map's y grows southwards).
+    const toWorld = new THREE.Matrix4().makeTranslation(this.origin.x, this.origin.y, 0).scale(new THREE.Vector3(this.unit, -this.unit, this.unit));
+    this.camera.projectionMatrix = new THREE.Matrix4().fromArray(Array.from(args.defaultProjectionData.mainMatrix)).multiply(toWorld);
+    this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
+
+    this.renderer.resetState();
+    this.renderer.render(this.scene, this.camera);
+
+    // Where each plane ended up on screen, for labels and for clicking.
+    const canvas = this.map.getCanvas();
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    const v = new THREE.Vector4();
+    for (const e of this.entries.values()) {
+      v.set(e.local.x, e.local.y, e.local.z, 1).applyMatrix4(this.camera.projectionMatrix);
+      e.screen = v.w > 0 ? { x: ((v.x / v.w + 1) / 2) * w, y: ((1 - v.y / v.w) / 2) * h } : null;
+    }
+    this.onDraw?.();
+  }
+
+  add(id: string, livery: Livery, key: string) {
+    if (this.entries.has(id)) return;
+    let geometry = this.geometries.get(key);
+    if (!geometry) this.geometries.set(key, (geometry = buildAircraft(livery)));
+    const body = new THREE.Mesh(geometry, this.bodyMaterial);
+    body.rotation.order = "ZYX"; // heading first, then nose-up pitch about the wing axis
+    this.shadowGeometry ??= buildShadow();
+    const shadow = new THREE.Mesh(
+      this.shadowGeometry,
+      // Strict depth test: the shadow's overlapping parts sit at one height, so only the first draws and they do not darken twice.
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthFunc: THREE.LessDepth, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
+    );
+    this.scene.add(body, shadow);
+    this.entries.set(id, { body, shadow, local: new THREE.Vector3(), screen: null });
+  }
+
+  update(id: string, s: AircraftState) {
+    const e = this.entries.get(id);
+    if (!e) return;
+    const mc = maplibregl.MercatorCoordinate.fromLngLat([s.lng, s.lat], 0);
+    e.local.set((mc.x - this.origin.x) / this.unit, -(mc.y - this.origin.y) / this.unit, s.altM);
+    const heading = (-s.heading * Math.PI) / 180;
+    e.body.position.copy(e.local);
+    e.body.rotation.set((s.pitch * Math.PI) / 180, 0, heading);
+    e.body.scale.setScalar(s.scale);
+    // The shadow stays on the ground, trailing away from the sun as the plane climbs, and fades out with height.
+    e.shadow.position.set(e.local.x + s.altM * 0.35, e.local.y + s.altM * 0.42, 0.15);
+    e.shadow.rotation.set(0, 0, heading);
+    e.shadow.scale.setScalar(s.scale);
+    (e.shadow.material as THREE.MeshBasicMaterial).opacity = 0.3 * Math.max(0, 1 - s.altM / 450);
+  }
+
+  remove(id: string) {
+    const e = this.entries.get(id);
+    if (!e) return;
+    this.scene.remove(e.body, e.shadow);
+    (e.shadow.material as THREE.Material).dispose();
+    this.entries.delete(id);
+  }
+
+  /** Where a plane is on screen (px from the top-left of the map), as of the last draw. */
+  screenPosition(id: string): { x: number; y: number } | null {
+    return this.entries.get(id)?.screen ?? null;
+  }
+
+  /** Ask the map to draw again (the planes move every frame). */
+  repaint() {
+    this.map?.triggerRepaint();
+  }
+}

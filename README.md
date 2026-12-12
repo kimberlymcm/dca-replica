@@ -8,7 +8,7 @@ A small, live, illustrated model of Ronald Reagan Washington National Airport (D
   Only aircraft with their transponder on appear, so some gates are empty.
 - **Metro:** next trains at the Reagan National station from the WMATA API.
 - **Weather:** the KDCA METAR from aviationweather.gov, in plain English.
-- **Look:** flat-colour map, 3D buildings, a cloud bank around the airport, and day/night lighting.
+- **Look:** flat-colour map, 3D buildings, and day/night lighting.
 
 ## Run it
 
@@ -21,7 +21,7 @@ npm run dev
 A free WMATA key is available at <https://developer.wmata.com>. Without one, everything works except the Metro panel.
 
 Handy URL options in development: `?lat=&lon=&zoom=&pitch=` (start somewhere else), `?time=22:30` (preview a time of day),
-`?fog=0` (no cloud), `?debug=1` (show raw reported aircraft positions), `?style=satellite` or `?style=map` (other bases).
+`?debug=1` (show raw reported aircraft positions), `?style=satellite` or `?style=map` (other bases).
 
 ## Data
 

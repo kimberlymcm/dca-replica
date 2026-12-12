@@ -58,10 +58,3 @@ html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, sans-serif; colo
 #detail-body .note { margin-top: 6px; font-size: 11px; color: #8a96a0; }
 .plane { cursor: pointer; }
 .plane.selected .plane-icon { filter: drop-shadow(0 0 3px #1a73e8) drop-shadow(0 0 6px #1a73e8); }
-/* Larger than the screen by 120px a side, so the ragged-edge filter never shifts the cloud's own border into view. */
-#fog {
-  position: fixed; inset: -120px; pointer-events: none;
-  background: radial-gradient(ellipse var(--rx, 0) var(--ry, 0) at calc(var(--cx, 50%) + 120px) calc(var(--cy, 50%) + 120px),
-    transparent 0, transparent 64%, rgb(240 244 246 / 0.78) 80%, rgb(242 246 247) 92%);
-  filter: url(#cloud-edge);
-}

@@ -4,7 +4,6 @@ import "./style.css";
 import { DCA, METRO_POLL_MS, LABEL_MIN_ZOOM, PLANE_MIN_PX, PLANE_SIZE_M, POLL_MS, WEATHER_POLL_MS, WEATHER_RETRY_MS } from "./airport";
 import { DCA_STATION, LINE_NAME, fetchArrivals } from "./metro";
 import { addAirportLayers } from "./airport-layers";
-import { addFog } from "./fog";
 import { layoutLabels, type LabelInput } from "./labels";
 import { skyFilter, sunElevation } from "./sky";
 import { PALETTE, addToonLayers } from "./toon-style";
@@ -51,6 +50,8 @@ const map = new maplibregl.Map({
   zoom: num("zoom", 15.2),
   pitch: num("pitch", 55),
   maxPitch: 70,
+  // The downloaded map covers about 11 km across, so do not let anyone zoom out far enough to see where it stops.
+  minZoom: 13,
   style: {
     version: 8,
     ...(toon
@@ -450,18 +451,12 @@ stationEl.className = "station";
 stationEl.title = "Reagan National Airport Metro station";
 new maplibregl.Marker({ element: stationEl }).setLngLat([DCA_STATION.lon, DCA_STATION.lat]).addTo(map);
 
-// Fog is on by default; ?fog=0 turns it off.
-if (view.get("fog") !== "0") addFog(map);
-
 // Tint the map for the time of day. ?time=HH:MM previews another time today.
 function applySky() {
   const t = /^(\d{1,2}):(\d{2})$/.exec(view.get("time") ?? "");
   const now = new Date();
   if (t) now.setHours(Number(t[1]), Number(t[2]), 0, 0);
-  const tint = skyFilter(sunElevation(now, DCA.lat, DCA.lon));
-  map.getCanvas().style.filter = tint;
-  // The cloud gets the same tint, so it darkens at night along with the ground.
-  document.getElementById("fog")!.style.filter = `url(#cloud-edge) ${tint}`;
+  map.getCanvas().style.filter = skyFilter(sunElevation(now, DCA.lat, DCA.lon));
 }
 map.on("load", applySky);
 setInterval(applySky, 60_000);

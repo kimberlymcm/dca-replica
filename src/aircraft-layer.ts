@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import maplibregl, { type CustomLayerInterface, type Map } from "maplibre-gl";
-import { buildAircraft, buildShadow } from "./aircraft-model";
+import { buildAircraft, buildShadow, lightPoints } from "./aircraft-model";
 import type { Livery } from "./airlines";
+import type { AircraftSpec } from "./aircraft-types";
 
 // Draws the aircraft as 3D models inside the map, using three.js through MapLibre's custom-layer hook. The planes share the
 // map's depth buffer, so a terminal building can hide a plane behind it.
@@ -32,6 +33,9 @@ interface Entry {
   /** Position in the local frame (m) and its last position on screen (px). */
   local: THREE.Vector3;
   screen: { x: number; y: number } | null;
+  /** Navigation lights in the model's own axes, and where they were on screen at the last draw (only worked out at night). */
+  lightOffsets: THREE.Vector3[];
+  lights: ({ x: number; y: number } | null)[];
 }
 
 export class AircraftLayer implements CustomLayerInterface {
@@ -49,16 +53,20 @@ export class AircraftLayer implements CustomLayerInterface {
   private readonly entries = new globalThis.Map<string, Entry>();
   private readonly geometries = new globalThis.Map<string, THREE.BufferGeometry>();
   private readonly bodyMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  private shadowGeometry: THREE.BufferGeometry | null = null;
+  private hemisphere!: THREE.HemisphereLight;
+  private sun!: THREE.DirectionalLight;
+  /** How dark it is (0 day, 1 night); the aircraft are lit up and show their lights at night. */
+  private night = 0;
+  private readonly shadowGeometries = new globalThis.Map<string, THREE.BufferGeometry>();
   private readonly origin = maplibregl.MercatorCoordinate.fromLngLat([ORIGIN.lng, ORIGIN.lat], 0);
   private readonly unit = this.origin.meterInMercatorCoordinateUnits();
 
   constructor() {
     // Recent three.js versions scale light intensity by 1/pi, hence the larger numbers.
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb9a98c, 1.55));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.5);
-    sun.position.set(-0.45, -0.55, 0.75); // from the south-west and above, in the local frame (x east, y north, z up)
-    this.scene.add(sun);
+    this.hemisphere = new THREE.HemisphereLight(0xffffff, 0xb9a98c, 1.55);
+    this.sun = new THREE.DirectionalLight(0xffffff, 2.5);
+    this.sun.position.set(-0.45, -0.55, 0.75); // from the south-west and above, in the local frame (x east, y north, z up)
+    this.scene.add(this.hemisphere, this.sun);
   }
 
   onAdd(map: Map, gl: WebGLRenderingContext | WebGL2RenderingContext) {
@@ -86,24 +94,36 @@ export class AircraftLayer implements CustomLayerInterface {
     for (const e of this.entries.values()) {
       v.set(e.local.x, e.local.y, e.local.z, 1).applyMatrix4(this.camera.projectionMatrix);
       e.screen = v.w > 0 ? { x: ((v.x / v.w + 1) / 2) * w, y: ((1 - v.y / v.w) / 2) * h } : null;
+      if (this.night > 0.4) {
+        e.lights = e.lightOffsets.map((offset) => {
+          const at = offset.clone().multiply(e.body.scale).applyQuaternion(e.body.quaternion).add(e.local);
+          const p = new THREE.Vector4(at.x, at.y, at.z, 1).applyMatrix4(this.camera.projectionMatrix);
+          return p.w > 0 ? { x: ((p.x / p.w + 1) / 2) * w, y: ((1 - p.y / p.w) / 2) * h } : null;
+        });
+      }
     }
     this.onDraw?.();
   }
 
-  add(id: string, livery: Livery, key: string) {
+  /** Add an aircraft. Those of one type and livery (`liveryKey`) share a single model. */
+  add(id: string, livery: Livery, liveryKey: string, spec: AircraftSpec) {
     if (this.entries.has(id)) return;
+    const key = `${liveryKey}/${spec.id}`;
     let geometry = this.geometries.get(key);
-    if (!geometry) this.geometries.set(key, (geometry = buildAircraft(livery)));
+    if (!geometry) this.geometries.set(key, (geometry = buildAircraft(livery, spec)));
     const body = new THREE.Mesh(geometry, this.bodyMaterial);
     body.rotation.order = "ZYX"; // heading first, then nose-up pitch about the wing axis
-    this.shadowGeometry ??= buildShadow();
+    let silhouette = this.shadowGeometries.get(spec.id);
+    if (!silhouette) this.shadowGeometries.set(spec.id, (silhouette = buildShadow(spec)));
     const shadow = new THREE.Mesh(
-      this.shadowGeometry,
+      silhouette,
       // Strict depth test: the shadow's overlapping parts sit at one height, so only the first draws and they do not darken twice.
       new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthFunc: THREE.LessDepth, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
     );
     this.scene.add(body, shadow);
-    this.entries.set(id, { body, shadow, local: new THREE.Vector3(), screen: null });
+    const lp = lightPoints(spec);
+    const lightOffsets = [lp.left, lp.right, lp.tail].map((p) => new THREE.Vector3(...p));
+    this.entries.set(id, { body, shadow, local: new THREE.Vector3(), screen: null, lightOffsets, lights: [] });
   }
 
   update(id: string, s: AircraftState) {
@@ -128,6 +148,18 @@ export class AircraftLayer implements CustomLayerInterface {
     this.scene.remove(e.body, e.shadow);
     (e.shadow.material as THREE.Material).dispose();
     this.entries.delete(id);
+  }
+
+  /** Light the aircraft up for the dark: brighter ambient light (the sun's is gone), and the lights projected on screen. */
+  setNight(night: number) {
+    this.night = night;
+    this.hemisphere.intensity = 1.55 * (1 + 1.1 * night);
+    this.sun.intensity = 2.5 * (1 - 0.85 * night);
+  }
+
+  /** Where a plane's left, right and tail lights are on screen, as of the last draw (empty by day). */
+  lightScreens(id: string): ({ x: number; y: number } | null)[] {
+    return this.entries.get(id)?.lights ?? [];
   }
 
   /** Where a plane is on screen (px from the top-left of the map), as of the last draw. */

@@ -5,7 +5,7 @@ export const POLL_MS = 5000;
 export const WEATHER_POLL_MS = 5 * 60 * 1000;
 export const METRO_POLL_MS = 30 * 1000;
 /** Icons never shrink below this many pixels, so aircraft stay visible when zoomed out. */
-export const PLANE_MIN_PX = 12;
+export const PLANE_MIN_PX = 20;
 /** Flight-number labels appear from this zoom level. */
 export const LABEL_MIN_ZOOM = 14.5;
 /** How soon to retry the weather after a failed request. */

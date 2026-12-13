@@ -19,14 +19,25 @@ export function sunElevation(date: Date, lat: number, lon: number): number {
 }
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-/** A CSS filter for the map canvas: warm near sunrise/sunset, dark and a little blue at night, nothing in daylight. */
-export function skyFilter(elevation: number): string {
-  const warm = clamp01((12 - elevation) / 12) * clamp01((elevation + 6) / 6); // peaks near the horizon
-  const dark = clamp01((-elevation + 2) / 14); // 0 by day, 1 once the sun is well below the horizon
-  const brightness = 1 - 0.55 * dark - 0.06 * warm;
-  const saturate = 1 + 0.15 * warm - 0.25 * dark;
-  const sepia = 0.28 * warm;
-  const hue = -16 * dark; // towards blue
-  return `brightness(${brightness.toFixed(3)}) saturate(${saturate.toFixed(3)}) sepia(${sepia.toFixed(3)}) hue-rotate(${hue.toFixed(1)}deg)`;
+export interface SkyTint {
+  /** CSS colour and opacity of a "multiply" layer over the map: warm at golden hour, deep blue at night, nothing by day. */
+  color: string;
+  opacity: number;
+  /** 0 by day, 1 once the sun is well below the horizon: used to light the aircraft up and to switch on their lights. */
+  night: number;
+}
+
+const WARM: [number, number, number] = [255, 196, 140];
+const COOL: [number, number, number] = [46, 64, 128];
+
+/** How the map is tinted for a given sun elevation (degrees). */
+export function skyTint(elevation: number): SkyTint {
+  const night = clamp01((-elevation + 1) / 13);
+  // Warm light peaks while the sun is near the horizon, either side of it.
+  const warm = clamp01((12 - elevation) / 12) * clamp01((elevation + 6) / 6);
+  const [r, g, b] = WARM.map((w, i) => lerp(w, COOL[i], night));
+  const opacity = lerp(0.36 * warm, 0.82, night);
+  return { color: `rgb(${r.toFixed(0)} ${g.toFixed(0)} ${b.toFixed(0)})`, opacity: +opacity.toFixed(3), night: +night.toFixed(3) };
 }

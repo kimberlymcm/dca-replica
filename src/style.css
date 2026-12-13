@@ -5,6 +5,16 @@ html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, sans-serif; colo
   padding: 8px 12px; background: #fff; border-radius: 8px;
   box-shadow: 0 0 0 1px rgb(29 39 51 / 0.08), 0 2px 8px rgb(29 39 51 / 0.06);
 }
+/* The time-of-day tint: a colour multiplied over the map, set from the sun's position. */
+#night { position: fixed; inset: 0; pointer-events: none; mix-blend-mode: multiply; opacity: 0; }
+/* Aircraft navigation lights, shown only at night: red left wingtip, green right, and a blinking white strobe on the tail. */
+#lights { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+#lights:not(.on) { display: none; }
+#lights i { position: absolute; left: 0; top: 0; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; will-change: transform; }
+#lights .red { background: #ff4a3d; box-shadow: 0 0 5px 2px rgb(255 74 61 / 0.75); }
+#lights .green { background: #3df07a; box-shadow: 0 0 5px 2px rgb(61 240 122 / 0.75); }
+#lights .strobe { background: #fff; box-shadow: 0 0 7px 3px rgb(255 255 255 / 0.9); animation: strobe 1.3s infinite; }
+@keyframes strobe { 0%, 88%, 100% { opacity: 0; } 90%, 95% { opacity: 1; } }
 /* Flight-number labels and the selection ring sit over the map; each is moved into place from where its plane is on screen. */
 #labels { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
 .plane-label {

@@ -5,10 +5,11 @@ import { DCA, METRO_POLL_MS, LABEL_MIN_ZOOM, PLANE_MIN_PX, POLL_MS, WEATHER_POLL
 import { DCA_STATION, LINE_NAME, fetchArrivals } from "./metro";
 import { addAirportLayers } from "./airport-layers";
 import { layoutLabels, type LabelInput } from "./labels";
-import { skyFilter, sunElevation } from "./sky";
+import { skyTint, sunElevation } from "./sky";
 import { PALETTE, addToonLayers } from "./toon-style";
 import { AircraftLayer } from "./aircraft-layer";
-import { LENGTH_M } from "./aircraft-model";
+import { REFERENCE_LENGTH_M } from "./aircraft-model";
+import { specFor } from "./aircraft-types";
 import { brandFor, liveryFor, liveryKeyFor } from "./airlines";
 import { advance, loadNetwork, pointAt, snapToNetwork, type Snap } from "./network";
 import { describeStatus, lookupRoute } from "./details";
@@ -47,8 +48,8 @@ const STREET_SOURCE: RasterSourceSpecification = {
 const map = new maplibregl.Map({
   container: "map",
   // Opens on the terminal and runways, tilted and close enough that the flight-number labels show straight away.
-  center: [num("lon", -77.0405), num("lat", 38.8525)],
-  zoom: num("zoom", 15.2),
+  center: [num("lon", -77.0408), num("lat", 38.8530)],
+  zoom: num("zoom", 16.0),
   pitch: num("pitch", 55),
   maxPitch: 70,
   // The downloaded map covers about 11 km across, so do not let anyone zoom out far enough to see where it stops.
@@ -69,8 +70,8 @@ let planePx = PLANE_MIN_PX;
 let sizeBoost = 1;
 function sizePlanes() {
   metresPerPx = (78271.517 * Math.cos((DCA.lat * Math.PI) / 180)) / 2 ** map.getZoom();
-  planePx = Math.max(PLANE_MIN_PX, LENGTH_M / metresPerPx);
-  sizeBoost = (planePx * metresPerPx) / LENGTH_M;
+  planePx = Math.max(PLANE_MIN_PX, REFERENCE_LENGTH_M / metresPerPx);
+  sizeBoost = (planePx * metresPerPx) / REFERENCE_LENGTH_M;
   // Flight labels only once zoomed in far enough that they do not pile up on each other.
   document.getElementById("labels")!.classList.toggle("on", map.getZoom() >= LABEL_MIN_ZOOM);
 }
@@ -112,6 +113,8 @@ interface Tracked {
   lastDrawn: number;
   /** The flight-number label, its size once measured, and which spot around the plane it currently takes (-1: hidden). */
   label: HTMLElement;
+  /** The three navigation lights (left, right, tail), shown at night. */
+  lightEls: HTMLElement[];
   labelW: number;
   labelH: number;
   labelSlot: number;
@@ -157,6 +160,8 @@ const count = document.getElementById("count")!;
 const aircraftLayer = new AircraftLayer();
 const labelsEl = document.getElementById("labels")!;
 const ring = document.getElementById("select-ring")!;
+const nightEl = document.getElementById("night")!;
+const lightsEl = document.getElementById("lights")!;
 /** The plane under the mouse, whose label is always shown. */
 let hovered: string | null = null;
 
@@ -230,13 +235,15 @@ function render(planes: Plane[], ageMs: number) {
       label.className = "plane-label";
       label.textContent = p.flight || p.hex.toUpperCase();
       labelsEl.append(label);
-      aircraftLayer.add(p.hex, liveryFor(p.flight), liveryKeyFor(p.flight));
+      const lightEls = ["red", "green", "strobe"].map((kind) => Object.assign(document.createElement("i"), { className: kind }));
+      lightsEl.append(...lightEls);
+      aircraftLayer.add(p.hex, liveryFor(p.flight), liveryKeyFor(p.flight), specFor(p.type));
       tracked.set(p.hex, {
         info: p, ...p,
         rawLat: p.lat, rawLon: p.lon, headingKnown, snap, t: now, offLat: 0, offLon: 0, glideMs: GLIDE_MS,
         drawLng: anchor.lon, drawLat: anchor.lat, shownHeading: snap ? pointAt(snap.line, snap.s, snap.dir).bearing : (heading ?? p.track),
         altM: altitudeM(p), climbMps: climbMps(p), shownAltM: altitudeM(p), lastDrawn: performance.now(),
-        label, labelW: 0, labelH: 0, labelSlot: 0,
+        label, lightEls, labelW: 0, labelH: 0, labelSlot: 0,
       });
       continue;
     }
@@ -264,6 +271,7 @@ function render(planes: Plane[], ageMs: number) {
     if (!seen.has(hex)) {
       aircraftLayer.remove(hex);
       p.label.remove();
+      p.lightEls.forEach((el) => el.remove());
       rawDots.get(hex)?.remove();
       rawDots.delete(hex);
       tracked.delete(hex);
@@ -364,6 +372,17 @@ function arrangeLabels() {
     const size = Math.max(26, planePx * 1.3);
     ring.style.width = ring.style.height = `${size}px`;
     ring.style.transform = `translate(${(selectedAt.x - size / 2).toFixed(1)}px, ${(selectedAt.y - size / 2).toFixed(1)}px)`;
+  }
+
+  if (lightsEl.classList.contains("on")) {
+    for (const [hex, p] of tracked) {
+      const spots = aircraftLayer.lightScreens(hex);
+      p.lightEls.forEach((el, i) => {
+        const at = spots[i];
+        el.style.display = at ? "" : "none";
+        if (at) el.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)`;
+      });
+    }
   }
 
   if (!labelsEl.classList.contains("on")) return;
@@ -470,7 +489,12 @@ function applySky() {
   const t = /^(\d{1,2}):(\d{2})$/.exec(view.get("time") ?? "");
   const now = new Date();
   if (t) now.setHours(Number(t[1]), Number(t[2]), 0, 0);
-  map.getCanvas().style.filter = skyFilter(sunElevation(now, DCA.lat, DCA.lon));
+  const tint = skyTint(sunElevation(now, DCA.lat, DCA.lon));
+  nightEl.style.background = tint.color;
+  nightEl.style.opacity = String(tint.opacity);
+  // After dark the aircraft are lit up so they stay visible, and show their navigation lights.
+  aircraftLayer.setNight(tint.night);
+  lightsEl.classList.toggle("on", tint.night > 0.4);
 }
 map.on("load", applySky);
 setInterval(applySky, 60_000);

@@ -8,8 +8,10 @@ A small, live, illustrated model of Ronald Reagan Washington National Airport (D
   Only aircraft with their transponder on appear, so some gates are empty.
 - **Metro:** next trains at the Reagan National station from the WMATA API.
 - **Weather:** the KDCA METAR from aviationweather.gov, in plain English.
-- **Look:** flat-colour map, 3D buildings, day/night lighting, and 3D aircraft (built in code from simple shapes with
-  [three.js](https://threejs.org), coloured per airline) that rise above their shadows as they climb.
+- **Look:** flat-colour map and 3D buildings, tinted for the time of day (warm at golden hour, deep blue at night).
+  Aircraft are 3D models built in code with [three.js](https://threejs.org): each type has its real length, span and layout
+  (rear engines and T-tails on CRJs, turboprops, wide-bodies, business jets, helicopters), they wear their airline's colours,
+  rise above their shadows as they climb, and show red/green wingtip lights and a white strobe after dark.
 
 ## Run it
 

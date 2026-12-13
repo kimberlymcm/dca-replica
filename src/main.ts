@@ -54,6 +54,8 @@ const map = new maplibregl.Map({
   maxPitch: 70,
   // The downloaded map covers about 11 km across, so do not let anyone zoom out far enough to see where it stops.
   minZoom: 13,
+  // ...and nor far enough sideways to see past it: the area the map data covers (see scripts/fetch-surroundings.mjs).
+  maxBounds: [[-77.105, 38.795], [-76.975, 38.905]],
   style: {
     version: 8,
     ...(toon

@@ -1,7 +1,7 @@
 // Development-only page (model.html): draws the aircraft models from a three-quarter angle, one tile per airline, to judge
 // their shape and colours without the map.
 import * as THREE from "three";
-import { buildAircraft, buildShadow } from "./aircraft-model";
+import { buildAircraft, buildGear, buildShadow, groundClearance } from "./aircraft-model";
 import { specFor } from "./aircraft-types";
 import { liveryFor } from "./airlines";
 
@@ -41,13 +41,15 @@ const ROWS = Math.ceil(names.length / COLS);
 const tileW = Math.floor(W / COLS), tileH = Math.floor(H / ROWS);
 names.forEach(([callsign, type], i) => {
   const spec = specFor(type);
-  const mesh = new THREE.Mesh(buildAircraft(liveryFor(callsign), spec), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  const mesh = new THREE.Mesh(buildAircraft(liveryFor(callsign), spec), new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, shininess: 55, specular: new THREE.Color(0x3b3d40) }));
   mesh.rotation.z = -0.55;
   const shadow = new THREE.Mesh(buildShadow(spec), shadowMaterial);
   shadow.rotation.z = -0.55;
-  const lift = -spec.radius - 0.2; // rest the model's belly on the ground
-  ground.position.z = lift - 1.2;
+  ground.position.z = -groundClearance(spec) - 0.02; // the wheels rest on the ground
   shadow.position.z = ground.position.z + 0.05;
+  const gearGeometry = buildGear(spec);
+  const gearMesh = gearGeometry && new THREE.Mesh(gearGeometry, mesh.material);
+  if (gearMesh) mesh.add(gearMesh);
   scene.add(mesh, shadow);
   const col = i % COLS, row = Math.floor(i / COLS);
   renderer.setViewport(col * tileW, H - (row + 1) * tileH, tileW, tileH);

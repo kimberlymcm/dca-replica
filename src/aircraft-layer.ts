@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import maplibregl, { type CustomLayerInterface, type Map } from "maplibre-gl";
-import { buildAircraft, buildShadow, lightPoints } from "./aircraft-model";
+import { buildAircraft, buildGear, buildShadow, groundClearance, lightPoints } from "./aircraft-model";
 import type { Livery } from "./airlines";
 import type { AircraftSpec } from "./aircraft-types";
 
@@ -25,11 +25,16 @@ export interface AircraftState {
   pitch: number;
   /** Size multiplier, so planes stay visible when the map is zoomed out. */
   scale: number;
+  /** Whether the landing gear is down. */
+  gear: boolean;
 }
 
 interface Entry {
   body: THREE.Mesh;
   shadow: THREE.Mesh;
+  /** The landing gear, a child of the body, and how high the body rides above the ground on it (m). */
+  gear: THREE.Mesh | null;
+  clearance: number;
   /** Position in the local frame (m) and its last position on screen (px). */
   local: THREE.Vector3;
   screen: { x: number; y: number } | null;
@@ -52,7 +57,9 @@ export class AircraftLayer implements CustomLayerInterface {
   private readonly camera = new THREE.Camera();
   private readonly entries = new globalThis.Map<string, Entry>();
   private readonly geometries = new globalThis.Map<string, THREE.BufferGeometry>();
-  private readonly bodyMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  // A little gloss, so fuselages and wings catch the light.
+  private readonly bodyMaterial = new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, shininess: 55, specular: new THREE.Color(0x3b3d40) });
+  private readonly gearGeometries = new globalThis.Map<string, THREE.BufferGeometry | null>();
   private hemisphere!: THREE.HemisphereLight;
   private sun!: THREE.DirectionalLight;
   /** How dark it is (0 day, 1 night); the aircraft are lit up and show their lights at night. */
@@ -121,16 +128,22 @@ export class AircraftLayer implements CustomLayerInterface {
       new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthFunc: THREE.LessDepth, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
     );
     this.scene.add(body, shadow);
+    let gearGeometry = this.gearGeometries.get(spec.id);
+    if (gearGeometry === undefined) this.gearGeometries.set(spec.id, (gearGeometry = buildGear(spec)));
+    const gear = gearGeometry ? new THREE.Mesh(gearGeometry, this.bodyMaterial) : null;
+    if (gear) body.add(gear);
     const lp = lightPoints(spec);
     const lightOffsets = [lp.left, lp.right, lp.tail].map((p) => new THREE.Vector3(...p));
-    this.entries.set(id, { body, shadow, local: new THREE.Vector3(), screen: null, lightOffsets, lights: [] });
+    this.entries.set(id, { body, shadow, gear, clearance: groundClearance(spec), local: new THREE.Vector3(), screen: null, lightOffsets, lights: [] });
   }
 
   update(id: string, s: AircraftState) {
     const e = this.entries.get(id);
     if (!e) return;
     const mc = maplibregl.MercatorCoordinate.fromLngLat([s.lng, s.lat], 0);
-    e.local.set((mc.x - this.origin.x) / this.unit, -(mc.y - this.origin.y) / this.unit, s.altM);
+    // The body rides on its landing gear, so its axis is `clearance` above the ground even when parked.
+    e.local.set((mc.x - this.origin.x) / this.unit, -(mc.y - this.origin.y) / this.unit, s.altM + e.clearance * s.scale);
+    if (e.gear) e.gear.visible = s.gear;
     const heading = (-s.heading * Math.PI) / 180;
     e.body.position.copy(e.local);
     e.body.rotation.set((s.pitch * Math.PI) / 180, 0, heading);

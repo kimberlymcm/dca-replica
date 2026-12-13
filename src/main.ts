@@ -52,6 +52,8 @@ const map = new maplibregl.Map({
   zoom: num("zoom", 16.0),
   pitch: num("pitch", 55),
   maxPitch: 70,
+  // Smooth the edges of everything drawn, the 3D aircraft most of all.
+  canvasContextAttributes: { antialias: true },
   // The downloaded map covers about 11 km across, so do not let anyone zoom out far enough to see where it stops.
   minZoom: 13,
   // ...and nor far enough sideways to see past it: the area the map data covers (see scripts/fetch-surroundings.mjs).
@@ -206,7 +208,9 @@ function place(p: Tracked, now: number) {
 
   // Nose up when climbing, down when descending: the flight path angle, plus a little for the wing's angle of attack.
   const pitch = p.onGround ? 0 : Math.max(-8, Math.min(14, (Math.atan2(p.climbMps, Math.max(1, p.gs * KT_TO_MPS)) * 180) / Math.PI + 2));
-  aircraftLayer.update(p.info.hex, { lng: p.drawLng, lat: p.drawLat, altM: p.shownAltM, heading: p.shownHeading, pitch, scale: sizeBoost });
+  // Gear down on the ground and on approach; up once climbing away.
+  const gear = p.onGround || p.shownAltM < 25 || (p.shownAltM < 450 && p.climbMps < -1);
+  aircraftLayer.update(p.info.hex, { lng: p.drawLng, lat: p.drawLat, altM: p.shownAltM, heading: p.shownHeading, pitch, scale: sizeBoost, gear });
 }
 
 const altitudeM = (p: Plane) => (p.onGround ? 0 : (p.altFt ?? 0) * FT_TO_M);

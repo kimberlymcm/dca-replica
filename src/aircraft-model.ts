@@ -134,9 +134,10 @@ function fuselage(l: Livery, s: AircraftSpec): THREE.BufferGeometry {
 }
 
 /** A thin swept surface from a top-down outline (x, y), `thickness` deep, mirrored for the left side. */
-function surface(outline: Outline, thickness: number, z: number, hex: string, tilt = 0): THREE.BufferGeometry[] {
+function surface(outline: Outline, thickness: number, z: number, hex: string, tilt = 0, lift = 0): THREE.BufferGeometry[] {
   const shape = new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y)));
   const right = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+  right.translate(0, 0, lift); // (lift is measured on the wing itself, so it tilts with it)
   right.rotateY(-tilt); // positive tilt lifts the tip
   right.translate(0, 0, z);
   return [paint(right, hex), paint(mirrorX(right), hex)];
@@ -145,6 +146,22 @@ function surface(outline: Outline, thickness: number, z: number, hex: string, ti
 function wings(l: Livery, s: AircraftSpec, lay: Layout): THREE.BufferGeometry[] {
   const dihedral = s.engines === "prop2" || s.engines === "piston1" ? 0.04 : 0.075;
   const parts = surface(lay.wing, lay.wingThickness, lay.wingZ, l.wing, dihedral);
+  // Flaps, ailerons and leading-edge slats, as slightly darker panels on the wing's upper surface.
+  const [[rx, rLE], [tx, tLE], , [, rTE]] = lay.wing;
+  const tTE = lay.wing[2][1];
+  const panelColor = new THREE.Color(l.wing).lerp(new THREE.Color("#6f7880"), 0.3).getStyle();
+  const panel = (t0: number, t1: number, from: number, to: number) => {
+    const at = (t: number): [number, number, number] => [rx + (tx - rx) * t, rTE + (tTE - rTE) * t, rLE + (tLE - rLE) * t];
+    const [x0, te0, le0] = at(t0);
+    const [x1, te1, le1] = at(t1);
+    const c0 = le0 - te0;
+    const c1 = le1 - te1;
+    const outline: Outline = [[x0, te0 + from * c0], [x1, te1 + from * c1], [x1, te1 + to * c1], [x0, te0 + to * c0]];
+    parts.push(...surface(outline, 0.025, lay.wingZ, panelColor, dihedral, lay.wingThickness));
+  };
+  panel(0.1, 0.52, 0.03, 0.3); // flaps
+  panel(0.62, 0.94, 0.03, 0.26); // ailerons
+  panel(0.08, 0.94, 0.88, 0.99); // slats
   if (s.winglets) {
     const h = 0.048 * s.span;
     for (const side of [1, -1]) {
@@ -161,14 +178,32 @@ function wings(l: Livery, s: AircraftSpec, lay: Layout): THREE.BufferGeometry[] 
 function tailplane(l: Livery, s: AircraftSpec, lay: Layout): THREE.BufferGeometry[] {
   const L = s.length;
   const parts = surface(lay.stab, 0.0055 * L + 0.08, lay.stabZ, l.wing, 0.03);
-  // The vertical fin, drawn in the y-z plane and turned to stand up.
+  // The vertical fin, built from horizontal pieces (one per colour band), each drawn in the y-z plane and turned to stand up.
   const z0 = lay.finBaseZ;
   const z1 = z0 + lay.finHeight;
-  const fin = new THREE.Shape([new THREE.Vector2(-0.262 * L, z0), new THREE.Vector2(-0.417 * L, z1), new THREE.Vector2(-0.489 * L, z1), new THREE.Vector2(-0.487 * L, z0)]);
-  const fg = new THREE.ExtrudeGeometry(fin, { depth: 0.0085 * L + 0.06, bevelEnabled: false });
-  fg.applyMatrix4(new THREE.Matrix4().set(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1)); // (x, y, depth) -> (depth, x, y)
-  fg.translate(-(0.0085 * L + 0.06) / 2, 0, 0);
-  parts.push(paint(fg, l.tail));
+  const finDepth = 0.0085 * L + 0.06;
+  // The fin's leading and trailing edges, as a position along the aircraft at a height.
+  const leading = (z: number) => -0.262 * L + (-0.417 * L + 0.262 * L) * ((z - z0) / (z1 - z0));
+  const trailing = (z: number) => -0.487 * L + (-0.489 * L + 0.487 * L) * ((z - z0) / (z1 - z0));
+  // One piece per band (or a single piece in the tail colour), so the bands have crisp edges.
+  const bands = l.finBands ?? [l.tail];
+  bands.forEach((hex, i) => {
+    const za = z0 + (lay.finHeight * i) / bands.length;
+    const zb = z0 + (lay.finHeight * (i + 1)) / bands.length;
+    const piece = new THREE.Shape([new THREE.Vector2(leading(za), za), new THREE.Vector2(leading(zb), zb), new THREE.Vector2(trailing(zb), zb), new THREE.Vector2(trailing(za), za)]);
+    const g = new THREE.ExtrudeGeometry(piece, { depth: finDepth, bevelEnabled: false });
+    g.applyMatrix4(new THREE.Matrix4().set(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1)); // (x, y, depth) -> (depth, x, y)
+    g.translate(-finDepth / 2, 0, 0);
+    parts.push(paint(g, hex));
+  });
+  if (l.finDisc) {
+    for (const side of [1, -1]) {
+      const d = new THREE.CircleGeometry(0.17 * lay.finHeight, 24);
+      d.rotateY((side * Math.PI) / 2);
+      d.translate(side * (finDepth / 2 + 0.012), -0.352 * L, z0 + 0.56 * lay.finHeight);
+      parts.push(paint(d, l.finDisc));
+    }
+  }
   return parts;
 }
 
@@ -178,7 +213,10 @@ function cowl(l: Livery, hex: string, er: number, length: number, x: number, y: 
   const inlet = new THREE.CircleGeometry(er * 0.78, 20);
   inlet.rotateX(-Math.PI / 2); // face forward
   inlet.translate(x, y + length / 2 + 0.02, z);
-  return [paint(c, hex), paint(inlet, "#3a4046")];
+  // A fan hub in the middle of the inlet, and an exhaust cone at the back.
+  const hub = new THREE.ConeGeometry(er * 0.24, er * 0.55, 12).translate(x, y + length / 2 + er * 0.2, z);
+  const exhaust = new THREE.ConeGeometry(er * 0.5, er * 1.0, 14).rotateX(Math.PI).translate(x, y - length / 2 - er * 0.42, z);
+  return [paint(c, hex), paint(inlet, "#3a4046"), paint(hub, "#a2a9af"), paint(exhaust, "#4a5157")];
 }
 
 function propeller(radius: number, x: number, y: number, z: number): THREE.BufferGeometry[] {
@@ -266,11 +304,95 @@ function helicopter(l: Livery, s: AircraftSpec): THREE.BufferGeometry {
   return merged;
 }
 
+/** Fuselage radius at a position along its length (m from the middle, positive towards the nose). */
+function radiusAt(s: AircraftSpec, y: number): number {
+  const t = (2 * y) / s.length;
+  for (let i = 1; i < FUSELAGE.length; i++) {
+    const [r0, t0] = FUSELAGE[i - 1];
+    const [r1, t1] = FUSELAGE[i];
+    if (t <= t1) return s.radius * (r0 + ((r1 - r0) * (t - t0)) / (t1 - t0));
+  }
+  return 0;
+}
+
+/** Rows of passenger windows down both sides: tiny dark quads just off the skin. */
+function windows(s: AircraftSpec): THREE.BufferGeometry[] {
+  if (s.engines === "heli" || s.engines === "piston1") return [];
+  const big = s.radius > 2.6;
+  const pitch = big ? 0.64 : s.radius < 1.0 ? 0.5 : 0.56;
+  const half = s.length / 2;
+  const theta = rad(big ? 24 : 21);
+  const hw = 0.16;
+  const hh = 0.12 * Math.sqrt(s.radius / 1.97 + 0.2);
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const quad = (c: THREE.Vector3, n: THREE.Vector3) => {
+    const a = new THREE.Vector3(0, 1, 0);
+    const b = new THREE.Vector3().crossVectors(n, a).normalize();
+    const corner = (i: number, j: number) => c.clone().addScaledVector(a, i * hw).addScaledVector(b, j * hh);
+    for (const v of [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, -1), corner(1, 1), corner(-1, 1)]) {
+      positions.push(v.x, v.y, v.z);
+      normals.push(n.x, n.y, n.z);
+    }
+  };
+  for (let y = -0.62 * half; y <= 0.66 * half; y += pitch) {
+    const r = radiusAt(s, y) + 0.012;
+    for (const side of [1, -1]) {
+      const n = new THREE.Vector3(side * Math.cos(theta), 0, Math.sin(theta));
+      quad(new THREE.Vector3(n.x * r, y, n.z * r), n);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  return [paint(g, "#1d2b34")];
+}
+
+/** How high the fuselage's axis is above the ground when the aircraft stands on its wheels (m). */
+export function groundClearance(s: AircraftSpec): number {
+  if (s.engines === "heli") return s.radius + 0.1;
+  if (s.engines === "piston1") return s.radius + 0.55;
+  return s.radius * 1.9 + 0.3;
+}
+
+/** Landing gear: a nose leg and two main legs with wheels, reaching down to the ground. Null for helicopters (their skids are in the model). */
+export function buildGear(s: AircraftSpec): THREE.BufferGeometry | null {
+  if (s.engines === "heli") return null;
+  const lay = layoutOf(s);
+  const R = s.radius;
+  const floor = -groundClearance(s); // where the ground is, in the model's own axes
+  const wheelR = Math.max(0.28, 0.2 * R + 0.12);
+  const wheelW = wheelR * 0.75;
+  const parts: THREE.BufferGeometry[] = [];
+
+  const leg = (x: number, y: number, topZ: number, pairs: number) => {
+    const bottom = floor + wheelR;
+    parts.push(paint(new THREE.CylinderGeometry(0.075 * wheelR / 0.28 + 0.03, 0.095 * wheelR / 0.28 + 0.03, topZ - bottom, 10).translate(x, y, (topZ + bottom) / 2), "#aab1b7"));
+    for (let k = 0; k < pairs; k++) {
+      const yy = y + (pairs === 1 ? 0 : (k - (pairs - 1) / 2) * wheelR * 2.3);
+      for (const dx of [-1, 1]) {
+        parts.push(paint(new THREE.CylinderGeometry(wheelR, wheelR, wheelW, 18).rotateZ(Math.PI / 2).translate(x + dx * wheelW * 0.62, yy, bottom), "#1c2023"));
+        parts.push(paint(new THREE.CylinderGeometry(wheelR * 0.55, wheelR * 0.55, wheelW * 1.02, 12).rotateZ(Math.PI / 2).translate(x + dx * wheelW * 0.62, yy, bottom), "#8b9298"));
+      }
+    }
+  };
+  const rootLE = lay.wing[0][1];
+  const rootTE = lay.wing[3][1];
+  const mainY = rootTE + 0.4 * (rootLE - rootTE);
+  const mainX = Math.min(0.12 * s.span, 0.42 * lay.hs);
+  const pairs = R > 2.6 ? 2 : 1;
+  for (const side of [1, -1]) leg(side * mainX, mainY, lay.wingZ + 0.2, pairs);
+  leg(0, 0.3 * s.length, -0.6 * R, 1);
+  const merged = mergeGeometries(parts, false);
+  merged.computeBoundingSphere();
+  return merged;
+}
+
 /** The whole aircraft as one geometry with vertex colours; built once per livery and type and shared by every aircraft. */
 export function buildAircraft(l: Livery, s: AircraftSpec): THREE.BufferGeometry {
   if (s.engines === "heli") return helicopter(l, s);
   const lay = layoutOf(s);
-  const merged = mergeGeometries([fuselage(l, s), ...wings(l, s, lay), ...tailplane(l, s, lay), ...engines(l, s, lay)], false);
+  const merged = mergeGeometries([fuselage(l, s), ...windows(s), ...wings(l, s, lay), ...tailplane(l, s, lay), ...engines(l, s, lay)], false);
   merged.computeBoundingSphere();
   return merged;
 }

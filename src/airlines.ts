@@ -12,16 +12,20 @@ export interface Livery {
   belly: string;
   /** Engine cowls, where they differ from the wing colour. */
   engine?: string;
+  /** The fin painted in horizontal bands, bottom to top, instead of one colour. */
+  finBands?: string[];
+  /** A round emblem on each side of the fin (United's globe). */
+  finDisc?: string;
 }
 
 const WHITE = "#ffffff";
 const WING = "#e6e9ec";
 
 const LIVERY: Record<string, Livery> = {
-  AAL: { body: "#cfd5db", wing: "#b9c0c7", tail: "#0b6fb8", stripe: "#c8102e", belly: "#aeb5bc" }, // American: bare silver, red and blue
-  UAL: { body: WHITE, wing: WING, tail: "#1b3c8c", stripe: "#1b3c8c", belly: "#1b3c8c", engine: "#1b3c8c" }, // United: white, deep blue
+  AAL: { body: "#cfd5db", wing: "#b9c0c7", tail: "#0b6fb8", stripe: "#c8102e", belly: "#aeb5bc", finBands: ["#c8102e", "#f2f4f6", "#0b6fb8", "#0b6fb8"] }, // American: bare silver, red and blue
+  UAL: { body: WHITE, wing: WING, tail: "#1b3c8c", stripe: "#1b3c8c", belly: "#1b3c8c", engine: "#1b3c8c", finDisc: "#e9eef7" }, // United: white, deep blue
   DAL: { body: WHITE, wing: WING, tail: "#c8102e", stripe: "#0a2e5c", belly: "#e6e9ec", engine: "#c8102e" }, // Delta: red tail and engines, navy stripe
-  SWA: { body: "#2f4fb5", wing: "#c9d2ee", tail: "#e8272f", stripe: "#f9b612", belly: "#e9edf7" }, // Southwest: blue, red and yellow
+  SWA: { body: "#2f4fb5", wing: "#c9d2ee", tail: "#e8272f", stripe: "#f9b612", belly: "#e9edf7", finBands: ["#304cb2", "#f9b612", "#e8272f", "#e8272f"] }, // Southwest: blue, red and yellow
   JBU: { body: WHITE, wing: WING, tail: "#0a5bc4", stripe: "#0a5bc4", belly: "#0a5bc4" }, // JetBlue
   ASA: { body: WHITE, wing: WING, tail: "#00596e", stripe: "#7fcf4a", belly: "#e6e9ec" }, // Alaska
   NKS: { body: "#ffe11a", wing: "#f1d313", tail: "#1b1b1b", stripe: "#1b1b1b", belly: "#e8c80f" }, // Spirit

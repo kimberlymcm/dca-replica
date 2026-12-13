@@ -13,10 +13,12 @@
     <div id="labels"></div>
     <div id="select-ring" hidden></div>
     <div id="hud">
-      <div class="title">Tiny DCA <span id="count"></span></div>
-      <div id="wx"></div>
-      <div class="sub">Metro trains at the airport</div>
-      <div id="metro"></div>
+      <button id="hud-toggle" class="title" aria-expanded="true" aria-controls="hud-body">Tiny DCA <span id="count"></span><span class="chev" aria-hidden="true"></span></button>
+      <div id="hud-body">
+        <div id="wx"></div>
+        <div class="sub">Metro trains at the airport</div>
+        <div id="metro"></div>
+      </div>
     </div>
     <div id="detail" hidden>
       <button id="detail-close" aria-label="Close">×</button>

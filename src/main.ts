@@ -418,11 +418,26 @@ aircraftLayer.onDraw = arrangeLabels;
 // Dev only: lets tests and the browser console reach the aircraft layer and the tracked planes.
 if (import.meta.env.DEV) (window as unknown as { __dbg: unknown }).__dbg = { aircraftLayer, tracked, map };
 
+// The planes move slowly, so about 30 frames a second looks smooth and halves the work (and battery) of redrawing the map.
+const FRAME_MS = 33;
+let lastFrame = 0;
 function frame(now: number) {
-  for (const p of tracked.values()) place(p, now);
-  aircraftLayer.repaint(); // the planes move every frame
   requestAnimationFrame(frame);
+  if (now - lastFrame < FRAME_MS - 3) return;
+  lastFrame = now;
+  for (const p of tracked.values()) place(p, now);
+  aircraftLayer.repaint();
 }
+
+// The info panel starts collapsed on narrow screens, where it would cover a third of the map.
+const hud = document.getElementById("hud")!;
+const hudToggle = document.getElementById("hud-toggle")!;
+function setHudOpen(open: boolean) {
+  hud.classList.toggle("collapsed", !open);
+  hudToggle.setAttribute("aria-expanded", String(open));
+}
+setHudOpen(!window.matchMedia("(max-width: 600px)").matches);
+hudToggle.addEventListener("click", () => setHudOpen(hud.classList.contains("collapsed")));
 
 async function poll() {
   try {

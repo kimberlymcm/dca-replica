@@ -30,7 +30,11 @@ html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, sans-serif; colo
   position: fixed; left: 0; top: 0; pointer-events: none; border-radius: 50%;
   border: 2px solid #1a73e8; box-shadow: 0 0 6px #1a73e8, inset 0 0 6px #1a73e8; will-change: transform;
 }
-#hud .title { font-weight: 600; }
+#hud .title { font: inherit; font-weight: 600; background: none; border: 0; padding: 0; margin: 0; color: inherit; cursor: pointer; display: flex; gap: 4px; align-items: baseline; width: 100%; text-align: left; }
+#hud .chev { margin-left: auto; padding-left: 10px; font-size: 10px; color: #6b7a86; }
+#hud .chev::before { content: "\25BE"; }
+#hud.collapsed .chev::before { content: "\25B8"; }
+#hud.collapsed #hud-body { display: none; }
 #wx { margin-top: 4px; color: #3b4a57; }
 .cat { font-weight: 600; }
 .cat-VFR { color: #1e8e3e; }

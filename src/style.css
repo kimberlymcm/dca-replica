@@ -69,3 +69,7 @@ html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, sans-serif; colo
 #detail-body { margin-top: 4px; color: #3b4a57; }
 #detail-body .row { margin-top: 3px; }
 #detail-body .note { margin-top: 6px; font-size: 11px; color: #8a96a0; }
+#atis { color: #3b4a57; }
+#atis details { margin-top: 3px; }
+#atis summary { cursor: pointer; font-size: 11px; color: #6b7a86; }
+#atis .raw { margin-top: 3px; max-height: 120px; overflow: auto; font-size: 10.5px; line-height: 1.35; color: #4b5964; }

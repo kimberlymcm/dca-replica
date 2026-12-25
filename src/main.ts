@@ -1,7 +1,7 @@
 import maplibregl, { type RasterSourceSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
-import { DCA, METRO_POLL_MS, LABEL_MIN_ZOOM, PLANE_MIN_PX, POLL_MS, WEATHER_POLL_MS, WEATHER_RETRY_MS } from "./airport";
+import { ATIS_POLL_MS, DCA, METRO_POLL_MS, LABEL_MIN_ZOOM, PLANE_MIN_PX, POLL_MS, WEATHER_POLL_MS, WEATHER_RETRY_MS } from "./airport";
 import { DCA_STATION, LINE_NAME, fetchArrivals } from "./metro";
 import { addAirportLayers } from "./airport-layers";
 import { layoutLabels, type LabelInput } from "./labels";
@@ -14,6 +14,7 @@ import { brandFor, liveryFor, liveryKeyFor } from "./airlines";
 import { advance, loadNetwork, pointAt, snapToNetwork, type Snap } from "./network";
 import { checkRoute, describeStatus, lookupRoute, type AirportRef } from "./details";
 import { fetchPlanes, type Plane } from "./planes";
+import { fetchAtis } from "./atis";
 import { describeWeather, fetchWeather } from "./weather";
 
 // Optional ?lat=&lon=&zoom= to open the map somewhere specific.
@@ -497,6 +498,28 @@ async function pollWeather() {
   }
 }
 
+const atisEl = document.getElementById("atis")!;
+
+// The airport's information broadcast: which runways are in use and which approaches to expect, in plain words, with the
+// controller shorthand available underneath. Built with textContent because the text comes from outside.
+async function pollAtis() {
+  try {
+    const a = await fetchAtis();
+    const clock = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+    const row = (text: string) => Object.assign(document.createElement("div"), { className: "row", textContent: text });
+    const rows = [row(`Information ${a.letter}${a.at ? ` · ${clock(a.at)}` : ""}`)];
+    if (a.landing) rows.push(row(`Landing on runways ${a.landing}`));
+    if (a.departing) rows.push(row(`Departing from runways ${a.departing}`));
+    if (a.expect) rows.push(row(`Arrivals expect ${a.expect}`));
+    const full = document.createElement("details");
+    full.append(Object.assign(document.createElement("summary"), { textContent: "Full broadcast" }), Object.assign(document.createElement("div"), { className: "raw", textContent: a.raw }));
+    atisEl.replaceChildren(...rows, full);
+  } catch (err) {
+    console.error(err);
+    setTimeout(pollAtis, 60_000);
+  }
+}
+
 const metro = document.getElementById("metro")!;
 
 function minutes(min: string): string {
@@ -559,6 +582,8 @@ map.on("load", () => {
   setInterval(pollMetro, METRO_POLL_MS);
   pollWeather();
   setInterval(pollWeather, WEATHER_POLL_MS);
+  pollAtis();
+  setInterval(pollAtis, ATIS_POLL_MS);
   poll();
   setInterval(poll, POLL_MS);
   requestAnimationFrame(frame);

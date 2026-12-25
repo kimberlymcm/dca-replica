@@ -460,7 +460,7 @@ async function poll() {
   } catch (err) {
     console.error(err);
     // Keep the planes where they are, flying on from their last known course, and say the feed is down.
-    count.textContent = "· aircraft feed unavailable, retrying";
+    count.textContent = "· live aircraft feed unavailable (the data provider is limiting requests), retrying";
   }
 }
 

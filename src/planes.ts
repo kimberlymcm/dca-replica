@@ -22,6 +22,8 @@ export interface Plane {
   altFt: number | null;
   /** Climb (+) or descent (-) in feet per minute. */
   vRate: number;
+  /** How old this aircraft's position already is, in seconds (parked or briefly out of range aircraft report older positions). */
+  ageS: number;
 }
 
 interface AdsbAircraft {
@@ -33,6 +35,8 @@ interface AdsbAircraft {
   gs?: number;
   alt_baro?: number | "ground";
   baro_rate?: number;
+  /** Seconds since this aircraft's position was last updated. */
+  seen_pos?: number;
   r?: string;
   t?: string;
   desc?: string;
@@ -69,6 +73,7 @@ export async function fetchPlanes(): Promise<Feed> {
       operator: a.ownOp ?? "",
       altFt: typeof a.alt_baro === "number" ? a.alt_baro : null,
       vRate: a.baro_rate ?? 0,
+      ageS: a.seen_pos ?? 0,
     }));
   return { planes, ageMs: Number(res.headers.get("X-Data-Age") ?? 0) * 1000 };
 }

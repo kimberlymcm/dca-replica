@@ -103,8 +103,9 @@ interface Tracked {
   // Gap between where the marker was drawn and the new fix; decays to zero so updates glide instead of snapping.
   offLat: number;
   offLon: number;
-  /** How long the current glide takes: longer when the aircraft has just taken off or touched down. */
+  /** How long the current glide takes: longer when the aircraft has just taken off or touched down, and when it began. */
   glideMs: number;
+  glideStart: number;
   /** Where the plane was last drawn, and which way it was facing, so the next update glides on from there. */
   drawLng: number;
   drawLat: number;
@@ -142,6 +143,8 @@ function showRaw(p: Plane) {
 
 /** The aircraft data counts as delayed once it is older than this. */
 const STALE_FEED_MS = 30_000;
+/** Positions reported as older than this are treated as this old, so a long-silent aircraft is not flown on for minutes. */
+const MAX_POSITION_AGE_S = 60;
 const GLIDE_MS = 1200;
 /** A longer glide when an aircraft changes between flying and the ground, so it does not hop onto the runway. */
 const TRANSITION_GLIDE_MS = 3000;
@@ -194,7 +197,7 @@ function turnToward(from: number, to: number, maxStep: number): number {
 
 function place(p: Tracked, now: number) {
   const [lat, lon, target] = predict(p, now);
-  const k = Math.max(0, 1 - (now - p.t) / p.glideMs);
+  const k = Math.max(0, 1 - (now - p.glideStart) / p.glideMs);
   p.drawLng = lon + p.offLon * k;
   p.drawLat = lat + p.offLat * k;
 
@@ -217,12 +220,14 @@ const altitudeM = (p: Plane) => (p.onGround ? 0 : (p.altFt ?? 0) * FT_TO_M);
 const climbMps = (p: Plane) => (p.onGround ? 0 : (p.vRate * FT_TO_M) / 60);
 
 function render(planes: Plane[], ageMs: number) {
-  // The moment these positions were true, which is earlier than now if the proxy served a cached answer.
-  const now = performance.now() - ageMs;
+  // When this update reached us. Each position is older than that by the proxy's cache age plus that aircraft's own age (its last
+  // report can be many seconds old), so the moment it was true is earlier still; planes are drawn on from there.
+  const received = performance.now() - ageMs;
   const seen = new Set<string>();
   for (const p of planes) {
     seen.add(p.hex);
     showRaw(p);
+    const now = received - Math.min(p.ageS, MAX_POSITION_AGE_S) * 1000;
     const existing = tracked.get(p.hex);
     const moving = p.gs >= MOVING_KT;
     // Heading from the feed, or failing that from how far the aircraft moved since the last fix.
@@ -231,6 +236,8 @@ function render(planes: Plane[], ageMs: number) {
       const dx = (p.lon - existing.rawLon) * 111_320 * Math.cos((p.lat * Math.PI) / 180);
       const dy = (p.lat - existing.rawLat) * 110_950;
       if (Math.hypot(dx, dy) >= MIN_MOVE_M) heading = ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
+      // The same position again means no new report, not that it has stopped: keep the heading it had.
+      else if (existing.headingKnown) heading = existing.track;
     }
     const headingKnown = heading !== null || !moving;
     const snap = p.onGround ? snapToNetwork(p.lat, p.lon, heading, !moving) : null;
@@ -246,7 +253,7 @@ function render(planes: Plane[], ageMs: number) {
       aircraftLayer.add(p.hex, liveryFor(p.flight), liveryKeyFor(p.flight), specFor(p.type));
       tracked.set(p.hex, {
         info: p, ...p,
-        rawLat: p.lat, rawLon: p.lon, headingKnown, snap, t: now, offLat: 0, offLon: 0, glideMs: GLIDE_MS,
+        rawLat: p.lat, rawLon: p.lon, headingKnown, snap, t: now, glideStart: received, offLat: 0, offLon: 0, glideMs: GLIDE_MS,
         drawLng: anchor.lon, drawLat: anchor.lat, shownHeading: snap ? pointAt(snap.line, snap.s, snap.dir).bearing : (heading ?? p.track),
         altM: altitudeM(p), climbMps: climbMps(p), shownAltM: altitudeM(p), lastDrawn: performance.now(),
         label, lightEls, labelW: 0, labelH: 0, labelSlot: 0,
@@ -270,6 +277,7 @@ function render(planes: Plane[], ageMs: number) {
     existing.climbMps = climbMps(p);
     existing.snap = snap;
     existing.t = now;
+    existing.glideStart = received;
     existing.offLat = shown.lat - anchor.lat;
     existing.offLon = shown.lng - anchor.lon;
   }

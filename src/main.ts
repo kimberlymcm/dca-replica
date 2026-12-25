@@ -12,7 +12,7 @@ import { REFERENCE_LENGTH_M } from "./aircraft-model";
 import { specFor } from "./aircraft-types";
 import { brandFor, liveryFor, liveryKeyFor } from "./airlines";
 import { advance, loadNetwork, pointAt, snapToNetwork, type Snap } from "./network";
-import { describeStatus, lookupRoute } from "./details";
+import { checkRoute, describeStatus, lookupRoute, type AirportRef } from "./details";
 import { fetchPlanes, type Plane } from "./planes";
 import { describeWeather, fetchWeather } from "./weather";
 
@@ -340,15 +340,31 @@ function renderDetail() {
     brand && operator ? `Operated by ${operator}` : "",
     describeStatus(p, distanceFromAirport(p)),
   ];
-  if (selectedRoute) lines.push(`${selectedRoute.origin} → ${selectedRoute.destination}`);
+  // The route comes from a flight-number database that is often wrong for the leg a plane is on, so it is only shown if it fits
+  // where the plane is (see checkRoute). Otherwise the panel says so rather than show a route that cannot be true.
+  const airport = (a: AirportRef) => `${a.city} (${a.iata})`;
+  let note = "";
+  if (selectedRoute === undefined) {
+    lines.push("Looking up route…");
+  } else if (selectedRoute === null) {
+    lines.push("Route not available");
+    note = "No route is on file for this flight number.";
+  } else if (selectedRoute) {
+    const check = checkRoute(selectedRoute, p);
+    if (check.ok) {
+      lines.push(`${airport(check.origin)} → ${airport(check.destination)}`);
+      note = "From the flight-number schedule; it fits where the plane is now.";
+    } else {
+      lines.push("Route not confirmed");
+      note = `The schedule lists ${selectedRoute.origin.iata} → ${selectedRoute.destination.iata} for this flight number, which does not fit where this plane is, so it is not shown.`;
+    }
+  }
   detailBody.replaceChildren(
     ...lines
       .filter(Boolean)
       .map((text) => Object.assign(document.createElement("div"), { className: "row", textContent: text })),
   );
-  if (selectedRoute) {
-    detailBody.append(Object.assign(document.createElement("div"), { className: "note", textContent: "Route is looked up by flight number and can be out of date." }));
-  }
+  if (note) detailBody.append(Object.assign(document.createElement("div"), { className: "note", textContent: note }));
 }
 
 document.getElementById("detail-close")!.addEventListener("click", () => select(null));

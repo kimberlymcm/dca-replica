@@ -1,7 +1,8 @@
 // KDCA reference point (Ronald Reagan Washington National Airport).
 export const DCA = { lat: 38.8512, lon: -77.0402 };
 export const RADIUS_NM = 15;
-export const POLL_MS = 5000;
+/** The source refreshes each aircraft about every 1.6 s, so asking every 2 s gets nearly every update. */
+export const POLL_MS = 2000;
 export const WEATHER_POLL_MS = 5 * 60 * 1000;
 export const METRO_POLL_MS = 30 * 1000;
 /** The airport broadcast changes about hourly, so every few minutes is plenty. */

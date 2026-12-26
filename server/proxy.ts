@@ -17,6 +17,8 @@ interface Options {
   staleSeconds: number;
   /** After a failed request, do not ask the upstream again for this long. */
   backoffSeconds: number;
+  /** How long the visitor's browser may reuse the answer; 0 for data that must be fresh every poll. */
+  browserSeconds?: number;
   headers?: Record<string, string>;
 }
 
@@ -35,6 +37,7 @@ function answer(body: BodyInit | null, contentType: string, ageSeconds: number, 
 
 export async function cachedProxy(ctx: Context, url: string, o: Options): Promise<Response> {
   const cache = caches.default;
+  const browserSeconds = o.browserSeconds ?? 3;
   // Keyed by the upstream address, on this site's own origin (the Cache API needs a URL that belongs to the site).
   const origin = new URL(ctx.request.url).origin;
   const key = new Request(`${origin}/__upstream/${encodeURIComponent(url)}`);
@@ -43,7 +46,7 @@ export async function cachedProxy(ctx: Context, url: string, o: Options): Promis
   const cached = await cache.match(key);
   const ageOf = (r: Response) => (Date.now() - Number(r.headers.get(FETCHED_AT))) / 1000;
   if (cached && ageOf(cached) < o.freshSeconds) {
-    return answer(cached.body, cached.headers.get("Content-Type") ?? "application/json", ageOf(cached), 3);
+    return answer(cached.body, cached.headers.get("Content-Type") ?? "application/json", ageOf(cached), browserSeconds);
   }
 
   if (!(await cache.match(backoffKey))) {
@@ -55,7 +58,7 @@ export async function cachedProxy(ctx: Context, url: string, o: Options): Promis
         ctx.waitUntil(
           cache.put(key, new Response(body, { headers: { "Content-Type": contentType, [FETCHED_AT]: String(Date.now()), "Cache-Control": `max-age=${o.staleSeconds}` } })),
         );
-        return answer(body, contentType, 0, 3);
+        return answer(body, contentType, 0, browserSeconds);
       }
       console.warn(`upstream ${upstream.status} for ${url}`);
     } catch (err) {
@@ -65,7 +68,7 @@ export async function cachedProxy(ctx: Context, url: string, o: Options): Promis
   }
 
   // The upstream refused or is backing off: serve the last good answer if there is one.
-  if (cached) return answer(cached.body, cached.headers.get("Content-Type") ?? "application/json", ageOf(cached), 3);
+  if (cached) return answer(cached.body, cached.headers.get("Content-Type") ?? "application/json", ageOf(cached), browserSeconds);
   return new Response("upstream unavailable", { status: 502 });
 }
 

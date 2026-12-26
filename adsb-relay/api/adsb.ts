@@ -34,7 +34,7 @@ async function handle(request: Request): Promise<Response> {
           headers: {
             "Content-Type": upstream.headers.get("Content-Type") ?? "application/json",
             // Vercel's edge keeps the answer a few seconds, so many requests share one call to the source.
-            "Cache-Control": "public, s-maxage=4, stale-while-revalidate=60",
+            "Cache-Control": "public, s-maxage=2, stale-while-revalidate=10",
             "X-Source": new URL(source).host,
           },
         });

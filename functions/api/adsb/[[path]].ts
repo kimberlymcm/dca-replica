@@ -18,9 +18,10 @@ export const onRequestGet: PagesFunction<Env> = async ({ params, request, waitUn
   const [lat, lon, dist] = [Number(m[1]), Number(m[2]), Number(m[3])];
   // Only the area around DCA, and no more than 25 nm, so this cannot be used to scan the world.
   if (Math.abs(lat - 38.85) > 1 || Math.abs(lon + 77.04) > 1 || dist > 25) return notFound();
-  // One upstream request every 8 s at most (all visitors share it); keep serving the last answer for up to 90 s if the source
-  // refuses, which adsb.lol does often for requests coming from Cloudflare's shared addresses.
-  const options = { freshSeconds: 8, staleSeconds: 90, backoffSeconds: 20 };
+  // Aircraft move fast, so the answer is kept for only 2 s (the source itself refreshes about every 1.6 s) and the browser is not
+  // allowed to reuse it; all visitors still share one upstream request per 2 s. If the source refuses, the last answer is kept
+  // for up to 90 s.
+  const options = { freshSeconds: 2, staleSeconds: 90, backoffSeconds: 20, browserSeconds: 0 };
   if (env.ADSB_RELAY_URL && env.ADSB_RELAY_KEY) {
     const relay = `${env.ADSB_RELAY_URL.replace(/\/$/, "")}/api/adsb?lat=${m[1]}&lon=${m[2]}&dist=${m[3]}`;
     return cachedProxy({ request, waitUntil }, relay, { ...options, headers: { "x-relay-key": env.ADSB_RELAY_KEY } });

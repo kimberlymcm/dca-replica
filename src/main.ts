@@ -146,7 +146,7 @@ function showRaw(p: Plane) {
 const STALE_FEED_MS = 30_000;
 /** Positions reported as older than this are treated as this old, so a long-silent aircraft is not flown on for minutes. */
 const MAX_POSITION_AGE_S = 60;
-const GLIDE_MS = 1200;
+const GLIDE_MS = 1800;
 /** A longer glide when an aircraft changes between flying and the ground, so it does not hop onto the runway. */
 const TRANSITION_GLIDE_MS = 3000;
 /** Altitude is drawn to scale, eased over this long between updates. */
@@ -198,7 +198,10 @@ function turnToward(from: number, to: number, maxStep: number): number {
 
 function place(p: Tracked, now: number) {
   const [lat, lon, target] = predict(p, now);
-  const k = Math.max(0, 1 - (now - p.glideStart) / p.glideMs);
+  // The gap between where the plane was drawn and where the new report puts it closes along a smooth curve, so the plane neither
+  // lurches at the start of the correction nor at the end.
+  const t = Math.max(0, Math.min(1, (now - p.glideStart) / p.glideMs));
+  const k = 1 - t * t * (3 - 2 * t);
   p.drawLng = lon + p.offLon * k;
   p.drawLat = lat + p.offLat * k;
 
@@ -471,6 +474,8 @@ setHudOpen(!window.matchMedia("(max-width: 600px)").matches);
 hudToggle.addEventListener("click", () => setHudOpen(hud.classList.contains("collapsed")));
 
 async function poll() {
+  // Nobody is watching a hidden tab, and every skipped poll is a request the shared source does not have to answer.
+  if (document.hidden) return;
   try {
     const feed = await fetchPlanes();
     render(feed.planes, feed.ageMs);

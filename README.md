@@ -40,6 +40,12 @@ Overpass at runtime. Refresh them with `npm run fetch-airport` and `npm run fetc
 Live at <https://dca-replica.pages.dev>. Every push to `main` builds and deploys it through
 `.github/workflows/deploy.yml`; pull requests only build and type-check.
 
+The aircraft come from adsb.lol and adsb.fi, which throttle the shared addresses Cloudflare's servers use, so the aircraft
+function asks a small relay (`adsb-relay/`, a one-function project on Vercel, address `dca-adsb-relay.vercel.app`) that goes
+out from different addresses and tries the two sources in turn. The Cloudflare function finds the relay through the secrets
+`ADSB_RELAY_URL` and `ADSB_RELAY_KEY` (the relay checks the same key as `RELAY_KEY`); without them it calls adsb.lol directly.
+The airport broadcast (ATIS) is fetched by the browser straight from atis.info, which allows that.
+
 The browser can't call adsb.lol or aviationweather.gov directly (no CORS headers), and the WMATA key must stay secret, so
 three small functions in `functions/api/` proxy those requests. Each allows one kind of request only and caches the answer
 at the edge. `npm run dev` does the same job with a Vite proxy.

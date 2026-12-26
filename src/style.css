@@ -1,6 +1,8 @@
 html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, sans-serif; color: #1d2733; }
 #map { position: fixed; inset: 0; }
 #hud {
+  /* A long broadcast line must wrap, not stretch the panel across the map. */
+  max-width: min(300px, calc(100vw - 24px));
   position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));
   padding: 8px 12px; background: #fff; border-radius: 8px;
   box-shadow: 0 0 0 1px rgb(29 39 51 / 0.08), 0 2px 8px rgb(29 39 51 / 0.06);

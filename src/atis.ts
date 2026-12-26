@@ -12,6 +12,8 @@ export interface Atis {
   landing: string;
   departing: string;
   expect: string;
+  /** Runways the broadcast says are closed. */
+  closed: string[];
   notices: string[];
   raw: string;
 }
@@ -39,9 +41,12 @@ export function parseAtis(record: AtisRecord): Atis {
     if (at.getTime() > updated.getTime() + 60 * 60 * 1000) at = new Date(at.getTime() - 24 * 60 * 60 * 1000);
   }
 
-  const runways = (text: string) => text.replace(/\s*,\s*/g, ", ").replace(/,\s*$/, "").trim();
-  const landing = /LNDG RWYS?\s+([0-9LRC, ]+?)(?:,?\s*DEPG|\.)/.exec(raw)?.[1] ?? "";
-  const departing = /DEPG RWYS?\s+([0-9LRC, ]+?)(?:\.|\s{2}|$)/.exec(raw)?.[1] ?? "";
+  const runways = (text: string) => text.replace(/\s+AND\s+/g, ", ").replace(/\s*,\s*/g, ", ").replace(/,\s*$/, "").trim();
+  // Either "LNDG RWYS 1, 33, DEPG RWYS 1, 33, 4" (separate lists) or "LNDG AND DEPG RWYS 19, 15" (the same runways for both).
+  const both = /LNDG AND DEPG RWYS?\s+([0-9LRCAND, ]+?)\./.exec(raw)?.[1];
+  const landing = both ?? /LNDG RWYS?\s+([0-9LRCAND, ]+?)(?:,?\s*DEPG|\.)/.exec(raw)?.[1] ?? "";
+  const departing = both ?? /DEPG RWYS?\s+([0-9LRCAND, ]+?)(?:\.|\s{2}|$)/.exec(raw)?.[1] ?? "";
+  const closed = [...raw.matchAll(/RWY\s+([0-9]{1,2}[LRC]?)\s+CLSD/g)].map((m) => m[1]);
   const expect = /ARRIVALS EXPECT\s+([^.]+)\./.exec(raw)?.[1]?.trim() ?? "";
 
   const notice = /NOTICE TO AIRMEN\.\s*(.*?)(?:\.\.\.ADVS|$)/.exec(raw)?.[1] ?? "";
@@ -50,7 +55,7 @@ export function parseAtis(record: AtisRecord): Atis {
     .map((n) => n.replace(/\.$/, "").trim())
     .filter(Boolean);
 
-  return { letter: record.code, at, updated, landing: runways(landing), departing: runways(departing), expect, notices, raw };
+  return { letter: record.code, at, updated, landing: runways(landing), departing: runways(departing), expect, closed, notices, raw };
 }
 
 export async function fetchAtis(): Promise<Atis> {

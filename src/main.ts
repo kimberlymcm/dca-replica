@@ -508,8 +508,12 @@ async function pollAtis() {
     const clock = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
     const row = (text: string) => Object.assign(document.createElement("div"), { className: "row", textContent: text });
     const rows = [row(`Information ${a.letter}${a.at ? ` · ${clock(a.at)}` : ""}`)];
-    if (a.landing) rows.push(row(`Landing on runways ${a.landing}`));
-    if (a.departing) rows.push(row(`Departing from runways ${a.departing}`));
+    if (a.landing && a.landing === a.departing) rows.push(row(`Landing and departing on runways ${a.landing}`));
+    else {
+      if (a.landing) rows.push(row(`Landing on runways ${a.landing}`));
+      if (a.departing) rows.push(row(`Departing from runways ${a.departing}`));
+    }
+    if (a.closed.length) rows.push(row(`Closed: runway${a.closed.length > 1 ? "s" : ""} ${a.closed.join(", ")}`));
     if (a.expect) rows.push(row(`Arrivals expect ${a.expect}`));
     const full = document.createElement("details");
     full.append(Object.assign(document.createElement("summary"), { textContent: "Full broadcast" }), Object.assign(document.createElement("div"), { className: "raw", textContent: a.raw }));

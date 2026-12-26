@@ -23,7 +23,9 @@ export const onRequestGet: PagesFunction<Env> = async ({ params, request, waitUn
   // for up to 90 s.
   const options = { freshSeconds: 2, staleSeconds: 90, backoffSeconds: 20, browserSeconds: 0 };
   if (env.ADSB_RELAY_URL && env.ADSB_RELAY_KEY) {
-    const relay = `${env.ADSB_RELAY_URL.replace(/\/$/, "")}/api/adsb?lat=${m[1]}&lon=${m[2]}&dist=${m[3]}`;
+    // `t` changes every 2 s, so the relay's own edge cache treats each 2 s window as a new request and cannot hand back an older answer.
+    const window = Math.floor(Date.now() / 2000);
+    const relay = `${env.ADSB_RELAY_URL.replace(/\/$/, "")}/api/adsb?lat=${m[1]}&lon=${m[2]}&dist=${m[3]}&t=${window}`;
     return cachedProxy({ request, waitUntil }, relay, { ...options, headers: { "x-relay-key": env.ADSB_RELAY_KEY } });
   }
   return cachedProxy({ request, waitUntil }, `https://api.adsb.lol/v2/point/${m[1]}/${m[2]}/${m[3]}`, options);

@@ -1,4 +1,5 @@
 import { DCA } from "./airport";
+import { recordsFor, type Airports, type Flights } from "./flights";
 import type { Plane } from "./planes";
 
 export interface AirportRef {
@@ -140,4 +141,73 @@ export function describeStatus(p: Plane, distanceFromAirportM: number): string {
   if (p.vRate < -300) return `${near ? "Arriving" : "Descending"}, ${feet}, ${mph} mph`;
   if (p.vRate > 300) return `${near ? "Departing" : "Climbing"}, ${feet}, ${mph} mph`;
   return `Flying level, ${feet}, ${mph} mph`;
+}
+
+// --- What the panel says about where the plane is coming from and going to ----------------------------------------------
+
+export interface RouteDisplay {
+  rows: string[];
+  note: string;
+}
+
+const clock = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+const place = (a: { iata: string; city: string }) => `${a.city} (${a.iata})`;
+
+/**
+ * The most trustworthy account of a plane's trip that we have.
+ *
+ * First choice is the recorded flight: OpenSky's record of where this very aircraft (matched by transponder code) took off or
+ * landed. It is used only when the plane's state fits it, a plane at DCA that has arrived, or a plane in the air that has left
+ * DCA. Airports must be real airline airports, because OpenSky's guesses sometimes land on small airfields.
+ *
+ * The flight-number schedule is next, shown only if it fits where the plane is (checkRoute). Otherwise the panel says the route is
+ * not confirmed instead of showing one that cannot be true.
+ */
+export function describeRoute(p: Plane, route: Route | null | undefined, flights: Flights | null, airports: Airports | null): RouteDisplay {
+  const here: Point = { lat: p.lat, lon: p.lon };
+  const nearDca = distanceNm(here, DCA) < 3 && (p.onGround || (p.altFt ?? Infinity) < LOW_FT);
+  const name = (icao: string | null) => {
+    const a = icao ? airports?.[icao] : undefined;
+    return a ? place({ iata: a[0], city: a[1] }) : null;
+  };
+  const rows: string[] = [];
+  let recorded = false;
+  let arrivedUnknown = false;
+
+  if (flights) {
+    const { arrival, departure } = recordsFor(p.hex, flights);
+    const departedSince = !!departure && (!arrival || departure.first > arrival.last);
+    if (nearDca && arrival && !departedSince) {
+      const from = name(arrival.from);
+      rows.push(from ? `Arrived from ${from} at ${clock(arrival.last)}` : `Arrived at ${clock(arrival.last)}, origin not identified`);
+      recorded = !!from;
+      arrivedUnknown = !from;
+    } else if (departedSince && !p.onGround && departure && departure.to === null) {
+      // OpenSky only fills in a destination once a flight has ended, so a record that has one is a finished flight, not the one this
+      // plane is on now. A record without one is a flight still in progress.
+      rows.push(`Departed Washington (DCA) at ${clock(departure.first)}`);
+      recorded = true;
+    }
+  }
+
+  // The schedule, checked against where the plane is.
+  const check = route ? checkRoute(route, p) : null;
+  if (!recorded && route === undefined && rows.length === 0) rows.push("Looking up route…");
+  if (check?.ok) {
+    const fromDca = check.origin.iata === "DCA";
+    // A schedule route leaving DCA, shown for a plane that has just arrived, is its next flight, not the one it came in on.
+    if (!recorded && arrivedUnknown && fromDca) rows.push(`Next flight: ${place(check.origin)} → ${place(check.destination)} (scheduled)`);
+    else if (!recorded) rows.push(`${place(check.origin)} → ${place(check.destination)}`);
+    else if (fromDca && nearDca) rows.push(`Next flight: ${place(check.origin)} → ${place(check.destination)} (scheduled)`);
+    else if (fromDca && !p.onGround) rows.push(`Heading to ${place(check.destination)} (scheduled)`);
+  } else if (!recorded && !arrivedUnknown && route !== undefined) {
+    rows.push(route === null ? "Route not available" : "Route not confirmed");
+  }
+
+  let note = "";
+  if (recorded) note = "Arrival and departure are from recorded flights (OpenSky), matched to this aircraft.";
+  else if (check?.ok) note = "From the flight-number schedule; it fits where the plane is now.";
+  else if (route === null) note = "No route is on file for this flight number.";
+  else if (route) note = `The schedule lists ${route.origin.iata} → ${route.destination.iata} for this flight number, which does not fit where this plane is, so it is not shown.`;
+  return { rows, note };
 }

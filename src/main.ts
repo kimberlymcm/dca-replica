@@ -1,7 +1,7 @@
 import maplibregl, { type RasterSourceSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
-import { ATIS_POLL_MS, DCA, METRO_POLL_MS, LABEL_MIN_ZOOM, PLANE_MIN_PX, POLL_MS, WEATHER_POLL_MS, WEATHER_RETRY_MS } from "./airport";
+import { ATIS_POLL_MS, FLIGHTS_POLL_MS, DCA, METRO_POLL_MS, LABEL_MIN_ZOOM, PLANE_MIN_PX, POLL_MS, WEATHER_POLL_MS, WEATHER_RETRY_MS } from "./airport";
 import { DCA_STATION, LINE_NAME, fetchArrivals } from "./metro";
 import { addAirportLayers } from "./airport-layers";
 import { layoutLabels, type LabelInput } from "./labels";
@@ -12,7 +12,8 @@ import { REFERENCE_LENGTH_M } from "./aircraft-model";
 import { specFor } from "./aircraft-types";
 import { brandFor, liveryFor, liveryKeyFor } from "./airlines";
 import { advance, loadNetwork, pointAt, snapToNetwork, type Snap } from "./network";
-import { checkRoute, describeStatus, lookupRoute, type AirportRef } from "./details";
+import { describeRoute, describeStatus, lookupRoute } from "./details";
+import { fetchAirports, fetchFlights, type Airports, type Flights } from "./flights";
 import { fetchPlanes, type Plane } from "./planes";
 import { fetchAtis } from "./atis";
 import { describeWeather, fetchWeather } from "./weather";
@@ -348,25 +349,11 @@ function renderDetail() {
     brand && operator ? `Operated by ${operator}` : "",
     describeStatus(p, distanceFromAirport(p)),
   ];
-  // The route comes from a flight-number database that is often wrong for the leg a plane is on, so it is only shown if it fits
-  // where the plane is (see checkRoute). Otherwise the panel says so rather than show a route that cannot be true.
-  const airport = (a: AirportRef) => `${a.city} (${a.iata})`;
-  let note = "";
-  if (selectedRoute === undefined) {
-    lines.push("Looking up route…");
-  } else if (selectedRoute === null) {
-    lines.push("Route not available");
-    note = "No route is on file for this flight number.";
-  } else if (selectedRoute) {
-    const check = checkRoute(selectedRoute, p);
-    if (check.ok) {
-      lines.push(`${airport(check.origin)} → ${airport(check.destination)}`);
-      note = "From the flight-number schedule; it fits where the plane is now.";
-    } else {
-      lines.push("Route not confirmed");
-      note = `The schedule lists ${selectedRoute.origin.iata} → ${selectedRoute.destination.iata} for this flight number, which does not fit where this plane is, so it is not shown.`;
-    }
-  }
+  // Where the plane is coming from and going to: the recorded flight if we have one that fits, otherwise the schedule, and the
+  // schedule only if it fits where the plane is (see describeRoute).
+  const trip = describeRoute(p, selectedRoute, flightRecords, airportNames);
+  lines.push(...trip.rows);
+  const note = trip.note;
   detailBody.replaceChildren(
     ...lines
       .filter(Boolean)
@@ -454,7 +441,7 @@ function arrangeLabels() {
 }
 aircraftLayer.onDraw = arrangeLabels;
 // Dev only: lets tests and the browser console reach the aircraft layer and the tracked planes.
-if (import.meta.env.DEV) (window as unknown as { __dbg: unknown }).__dbg = { aircraftLayer, tracked, map };
+if (import.meta.env.DEV) (window as unknown as { __dbg: unknown }).__dbg = { aircraftLayer, tracked, map, select };
 
 // The planes move slowly, so about 30 frames a second looks smooth and halves the work (and battery) of redrawing the map.
 const FRAME_MS = 33;
@@ -505,6 +492,16 @@ async function pollWeather() {
     // Try again soon rather than leaving the panel empty until the next scheduled poll.
     setTimeout(pollWeather, WEATHER_RETRY_MS);
   }
+}
+
+// Recorded flights at DCA (where each plane came from or went to), and the airport names that go with them. Both are optional: without
+// them the panel uses the flight-number schedule alone.
+let flightRecords: Flights | null = null;
+let airportNames: Airports | null = null;
+async function pollFlights() {
+  airportNames ??= await fetchAirports();
+  flightRecords = await fetchFlights();
+  if (selected) renderDetail();
 }
 
 const atisEl = document.getElementById("atis")!;
@@ -597,6 +594,8 @@ map.on("load", () => {
   setInterval(pollWeather, WEATHER_POLL_MS);
   pollAtis();
   setInterval(pollAtis, ATIS_POLL_MS);
+  pollFlights();
+  setInterval(pollFlights, FLIGHTS_POLL_MS);
   poll();
   setInterval(poll, POLL_MS);
   requestAnimationFrame(frame);

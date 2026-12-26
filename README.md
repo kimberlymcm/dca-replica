@@ -68,8 +68,7 @@ Test the production setup locally with `npx wrangler pages dev dist`; it reads t
 
 Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL). Aircraft from adsb.lol (open data). Weather from
 aviationweather.gov. Routes from [adsbdb](https://www.adsbdb.com) (looked up by callsign, so they can be out of date).
-Metro data from WMATA. Recorded arrivals and departures at DCA (which airport each aircraft came from or went to) are from the
-[OpenSky Network](https://opensky-network.org); airport names are from [OurAirports](https://ourairports.com/data/) (public domain). The `?style=satellite` option uses Esri World Imagery and `?style=map` uses OpenStreetMap's tile
+Metro data from WMATA. DCA's flight board (which airport each aircraft came from or goes to next) is from [AeroDataBox](https://aerodatabox.com) via RapidAPI, fetched server-side every 4 hours to stay inside the free plan (set `AERODATABOX_KEY` as a Pages secret; optional `SCHEDULE_KV` namespace shares it across locations). The `?style=satellite` option uses Esri World Imagery and `?style=map` uses OpenStreetMap's tile
 server; both are disabled in production because their terms don't suit a public site.
 
 Tiny DCA is an independent project inspired by Tiny SFO. It uses none of its code or art.

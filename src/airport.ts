@@ -7,8 +7,8 @@ export const WEATHER_POLL_MS = 5 * 60 * 1000;
 export const METRO_POLL_MS = 30 * 1000;
 /** The airport broadcast changes about hourly, so every few minutes is plenty. */
 export const ATIS_POLL_MS = 5 * 60 * 1000;
-/** Recorded flights change slowly (the server refreshes them every 30 minutes), so asking every few minutes is plenty. */
-export const FLIGHTS_POLL_MS = 5 * 60 * 1000;
+/** The server refreshes the flight board every few hours, so asking every few minutes is plenty. */
+export const SCHEDULE_POLL_MS = 5 * 60 * 1000;
 /** Icons never shrink below this many pixels, so aircraft stay visible when zoomed out. */
 export const PLANE_MIN_PX = 20;
 /** Flight-number labels appear from this zoom level. */

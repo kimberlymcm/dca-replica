@@ -1,7 +1,7 @@
 import maplibregl, { type RasterSourceSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
-import { ATIS_POLL_MS, FLIGHTS_POLL_MS, DCA, METRO_POLL_MS, LABEL_MIN_ZOOM, PLANE_MIN_PX, POLL_MS, WEATHER_POLL_MS, WEATHER_RETRY_MS } from "./airport";
+import { ATIS_POLL_MS, SCHEDULE_POLL_MS, DCA, METRO_POLL_MS, LABEL_MIN_ZOOM, PLANE_MIN_PX, POLL_MS, WEATHER_POLL_MS, WEATHER_RETRY_MS } from "./airport";
 import { DCA_STATION, LINE_NAME, fetchArrivals } from "./metro";
 import { addAirportLayers } from "./airport-layers";
 import { layoutLabels, type LabelInput } from "./labels";
@@ -13,7 +13,7 @@ import { specFor } from "./aircraft-types";
 import { brandFor, liveryFor, liveryKeyFor } from "./airlines";
 import { advance, loadNetwork, pointAt, snapToNetwork, type Snap } from "./network";
 import { describeRoute, describeStatus, lookupRoute } from "./details";
-import { fetchAirports, fetchFlights, type Airports, type Flights } from "./flights";
+import { fetchSchedule, type Schedule } from "./schedule";
 import { fetchPlanes, type Plane } from "./planes";
 import { fetchAtis } from "./atis";
 import { describeWeather, fetchWeather } from "./weather";
@@ -351,7 +351,7 @@ function renderDetail() {
   ];
   // Where the plane is coming from and going to: the recorded flight if we have one that fits, otherwise the schedule, and the
   // schedule only if it fits where the plane is (see describeRoute).
-  const trip = describeRoute(p, selectedRoute, flightRecords, airportNames);
+  const trip = describeRoute(p, selectedRoute, board);
   lines.push(...trip.rows);
   const note = trip.note;
   detailBody.replaceChildren(
@@ -494,13 +494,10 @@ async function pollWeather() {
   }
 }
 
-// Recorded flights at DCA (where each plane came from or went to), and the airport names that go with them. Both are optional: without
-// them the panel uses the flight-number schedule alone.
-let flightRecords: Flights | null = null;
-let airportNames: Airports | null = null;
-async function pollFlights() {
-  airportNames ??= await fetchAirports();
-  flightRecords = await fetchFlights();
+// DCA's flight board (where each plane came from and goes next). Optional: without it the panel uses the free flight-number schedule.
+let board: Schedule | null = null;
+async function pollSchedule() {
+  board = await fetchSchedule();
   if (selected) renderDetail();
 }
 
@@ -594,8 +591,8 @@ map.on("load", () => {
   setInterval(pollWeather, WEATHER_POLL_MS);
   pollAtis();
   setInterval(pollAtis, ATIS_POLL_MS);
-  pollFlights();
-  setInterval(pollFlights, FLIGHTS_POLL_MS);
+  pollSchedule();
+  setInterval(pollSchedule, SCHEDULE_POLL_MS);
   poll();
   setInterval(poll, POLL_MS);
   requestAnimationFrame(frame);

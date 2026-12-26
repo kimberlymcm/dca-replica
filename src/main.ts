@@ -282,8 +282,12 @@ function render(planes: Plane[], ageMs: number) {
     existing.snap = snap;
     existing.t = now;
     existing.glideStart = received;
-    existing.offLat = shown.lat - anchor.lat;
-    existing.offLon = shown.lng - anchor.lon;
+    // The gap to close is between where the plane is drawn now and where this new report says it should be right now, which is
+    // the report's position flown on to this moment. (Measuring against the report's own position, which can be seconds old,
+    // would make the plane leap forward by its speed times that age at every update.)
+    const [targetLat, targetLon] = predict(existing, performance.now());
+    existing.offLat = shown.lat - targetLat;
+    existing.offLon = shown.lng - targetLon;
   }
   for (const [hex, p] of tracked) {
     if (!seen.has(hex)) {

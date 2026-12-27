@@ -451,8 +451,106 @@ function frame(now: number) {
   if (now - lastFrame < FRAME_MS - 3) return;
   lastFrame = now;
   for (const p of tracked.values()) place(p, now);
+  followSelected();
   aircraftLayer.repaint();
 }
+
+// --- Search and TV mode ---------------------------------------------------------------------------------------------------
+
+const searchBox = document.getElementById("search") as HTMLInputElement;
+const searchMsg = document.getElementById("search-msg")!;
+const tvButton = document.getElementById("tv")!;
+const TV_DWELL_MS = 14_000;
+const TV_ZOOM = 16.2;
+let following = false;
+let tv = false;
+let tvTimer: number | undefined;
+const tvSeen: string[] = [];
+
+/** While following, the camera drifts toward the selected plane instead of jumping, so it feels like a camera operator. */
+function followSelected() {
+  if (!following || !selected) return;
+  const t = tracked.get(selected);
+  if (!t) return;
+  const c = map.getCenter();
+  const k = 0.12;
+  map.jumpTo({ center: [c.lng + (t.drawLng - c.lng) * k, c.lat + (t.drawLat - c.lat) * k] });
+}
+
+function focusOn(hex: string, zoom?: number) {
+  select(hex);
+  following = true;
+  const t = tracked.get(hex);
+  if (t && zoom !== undefined && map.getZoom() < zoom) map.easeTo({ zoom, duration: 1800 });
+}
+
+/** Stop following when the viewer takes the camera themselves. */
+function stopFollowing() {
+  following = false;
+  if (tv) setTv(false);
+}
+for (const ev of ["mousedown", "touchstart", "wheel"] as const) map.getCanvas().addEventListener(ev, stopFollowing, { passive: true });
+
+searchBox.addEventListener("input", () => (searchMsg.hidden = true));
+searchBox.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  const q = searchBox.value.trim().toUpperCase().replace(/\s+/g, "");
+  if (!q) return;
+  // Match the broadcast call sign, the tail number, or the flight number sold (AA1763 for AAL1763) via the board.
+  const exact = [...tracked.values()].find((t) => t.info.flight.toUpperCase() === q || t.info.reg.toUpperCase().replace(/-/g, "") === q);
+  const prefix = [...tracked.values()].find((t) => t.info.flight.toUpperCase().startsWith(q));
+  const viaBoard = board?.flights.find((f) => f.number.replace(/\s+/g, "") === q && f.callSign);
+  const byBoard = viaBoard ? [...tracked.values()].find((t) => t.info.flight.toUpperCase() === viaBoard.callSign) : undefined;
+  const hit = exact ?? byBoard ?? prefix;
+  if (!hit) {
+    searchMsg.textContent = `${q} isn't in the air or at DCA right now.`;
+    searchMsg.hidden = false;
+    return;
+  }
+  searchMsg.hidden = true;
+  if (tv) setTv(false);
+  focusOn(hit.info.hex, 15.8);
+  searchBox.blur();
+});
+
+/** The next plane worth watching: airborne and near the airport first, then moving on the ground, avoiding ones just shown. */
+function nextTvPlane(): string | null {
+  const scored = [...tracked.values()]
+    .filter((t) => t.info.flight)
+    .map((t) => {
+      const d = distanceFromAirport(t.info);
+      let score = d < 6000 ? 0 : d < 16000 ? 1 : 4;
+      if (t.onGround && t.gs < MOVING_KT) score += 3;
+      if (tvSeen.includes(t.info.hex)) score += 5;
+      return { hex: t.info.hex, score: score + Math.random() };
+    })
+    .sort((a, b) => a.score - b.score);
+  return scored[0]?.hex ?? null;
+}
+
+function tvStep() {
+  const hex = nextTvPlane();
+  if (!hex) return;
+  tvSeen.push(hex);
+  if (tvSeen.length > 8) tvSeen.shift();
+  focusOn(hex, TV_ZOOM);
+  const t = tracked.get(hex);
+  if (t && map.getPitch() < 50) map.easeTo({ pitch: 60, duration: 1800 });
+}
+
+function setTv(on: boolean) {
+  tv = on;
+  tvButton.setAttribute("aria-pressed", String(on));
+  tvButton.textContent = on ? "Stop TV" : "TV mode";
+  window.clearInterval(tvTimer);
+  if (on) {
+    tvStep();
+    tvTimer = window.setInterval(tvStep, TV_DWELL_MS);
+  } else {
+    following = false;
+  }
+}
+tvButton.addEventListener("click", () => setTv(!tv));
 
 // The info panel starts collapsed on narrow screens, where it would cover a third of the map.
 const hud = document.getElementById("hud")!;

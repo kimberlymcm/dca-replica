@@ -15,6 +15,11 @@
     <div id="hud">
       <button id="hud-toggle" class="title" aria-expanded="true" aria-controls="hud-body">Tiny DCA <span id="count"></span><span class="chev" aria-hidden="true"></span></button>
       <div id="hud-body">
+        <div id="tools">
+          <input id="search" type="search" placeholder="Find a flight, e.g. AAL1763" autocomplete="off" spellcheck="false" aria-label="Find a flight" />
+          <button id="tv" aria-pressed="false" title="Follow one plane after another">TV mode</button>
+        </div>
+        <div id="search-msg" hidden></div>
         <div id="wx"></div>
         <div class="sub">Metro trains at the airport</div>
         <div id="metro"></div>

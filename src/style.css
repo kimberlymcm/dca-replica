@@ -75,3 +75,9 @@ html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, sans-serif; colo
 #atis details { margin-top: 3px; }
 #atis summary { cursor: pointer; font-size: 11px; color: #6b7a86; }
 #atis .raw { margin-top: 3px; max-height: 120px; overflow: auto; font-size: 10.5px; line-height: 1.35; color: #4b5964; }
+
+#tools { display: flex; gap: 6px; margin: 8px 0 2px; }
+#search { flex: 1; min-width: 0; font: inherit; padding: 4px 8px; border: 1px solid #c9d2da; border-radius: 6px; background: #fff; color: inherit; }
+#tv { font: inherit; padding: 4px 10px; border: 1px solid #c9d2da; border-radius: 6px; background: #fff; color: inherit; cursor: pointer; white-space: nowrap; }
+#tv[aria-pressed="true"] { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+#search-msg { color: #8a4b00; margin: 2px 0 4px; }
